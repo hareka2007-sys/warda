@@ -402,9 +402,9 @@ input,select,textarea{font-family:inherit}
 .tk-prof span{display:block;font-size:11.8px;color:var(--muted);margin-top:2px}
 .tk-heat2{margin-top:12px;display:flex;gap:6px;align-items:stretch}
 .tk-heat2 .hm{flex:1 1 auto;min-width:0}
-.tk-heat2 .hmonths{display:grid;gap:2px;height:11px;font-size:8px;color:var(--muted)}
+.tk-heat2 .hmonths{display:grid;gap:2px;height:11px;font-size:8px;color:var(--muted);direction:ltr}
 .tk-heat2 .hmonths span{white-space:nowrap}
-.tk-heat2 .hg{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,minmax(0,1fr));gap:2px;margin-top:4px}
+.tk-heat2 .hg{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,minmax(0,1fr));gap:2px;margin-top:4px;direction:ltr}
 .tk-heat2 .hg i{aspect-ratio:1;border-radius:2.5px;background:var(--line-2);display:block}
 .tk-heat2 .hg i.l1{background:#4A2C3C}
 .tk-heat2 .hg i.l2{background:#7E2B50}

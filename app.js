@@ -1527,7 +1527,7 @@ function tkStatsCard() {
   const c = el('div', 'card');
   c.innerHTML = cardHead('check', 'التزامك', st.cur ? arCount(st.cur, ['يوم', 'يومين', 'أيام', 'يوم']) + ' ورا بعض' : 'لسه محتاج تبدأ سلسلة')
     + '<div class="tk-stats">'
-    + '<div class="tk-stat"><b>' + arNum(s.done) + '/' + arNum(s.total) + '</b><span>' + (tkDate === today ? 'مهام النهارده' : 'مهام اليوم ده') + '</span></div>'
+    + '<div class="tk-stat"><b>' + arNum(s.done) + ' من ' + arNum(s.total) + '</b><span>' + (tkDate === today ? 'مهام النهارده' : 'مهام اليوم ده') + '</span></div>'
     + '<div class="tk-stat"><b>' + arNum(s.pct) + '٪</b><span>نسبة الإنجاز</span></div>'
     + '<div class="tk-stat"><b>' + arNum(st.best) + '</b><span>أطول سلسلة</span></div>'
     + '</div>';
