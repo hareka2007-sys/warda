@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#F6F7FB">
 <title>وردة (0)</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/warda-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/warda-icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/warda-icon-180.png">
 <link rel="stylesheet" href="vendor/katex.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="theme.css">
@@ -100,6 +100,63 @@
     <p class="msg" id="aMsg" role="alert"></p>
   </form>
 </div>
+<div id="msOv" hidden>
+  <div id="ms" role="dialog" aria-modal="true" aria-label="إعدادات المذاكرة" tabindex="-1">
+    <div class="ms-hd">
+      <span class="ms-ic"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>
+      <div>
+        <h2>إعدادات المذاكرة</h2>
+        <p class="ms-sub">خلّي وردة تشرح على مزاجك، وكل إجابة هتمشي على اختيارك.</p>
+      </div>
+      <button class="ms-x" id="msX" type="button" aria-label="اقفل"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="ms-bd">
+      <p class="ms-lbl"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> أسلوب الشرح والتفاعل</p>
+
+      <button class="ms-opt on" type="button" data-style="fun" role="radio" aria-checked="true">
+        <span class="dot"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <div><b>ودود ومرح</b><span class="d">عامية خفيفة وأمثلة من حياتك، وجو يخليك تكمل من غير ما تحس بالوقت.</span></div>
+        <span class="em">😄</span>
+      </button>
+
+      <button class="ms-opt" type="button" data-style="calm" role="radio" aria-checked="false">
+        <span class="dot"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <div><b>ودود وهادئ</b><span class="d">عامية هادية ومباشرة، جمل قصيرة وشرح على طول من غير هزار.</span></div>
+        <span class="em">😌</span>
+      </button>
+
+      <button class="ms-opt" type="button" data-style="formal" role="radio" aria-checked="false">
+        <span class="dot"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <div><b>رسمي وأكاديمي</b><span class="d">فصحى ومصطلحات دقيقة، مناسب لو بتحضّر للمحاضرة أو بتراجع قبل الامتحان.</span></div>
+        <span class="em">🎓</span>
+      </button>
+
+      <p class="ms-note">الاختيار بيغيّر كلام وردة نفسها، مش الشكل بس.</p>
+
+      <div class="ms-row">
+        <span class="em">🌙</span>
+        <div class="t"><b>اللمسات الإيمانية</b><p>جملة تشجيعية خفيفة أول الشرح وآخره. لو قافل، مفيش أي عبارات دينية.</p></div>
+        <button class="sw on" id="msSpiritual" type="button" role="switch" aria-checked="true" aria-label="اللمسات الإيمانية"><i></i></button>
+      </div>
+
+      <div class="ms-row">
+        <span class="em">☀️</span>
+        <div class="t"><b>الوضع الداكن</b><p>مظهر مريح للعين في المذاكرة الطويلة أو بالليل.</p></div>
+        <button class="sw" id="msDark" type="button" role="switch" aria-checked="false" aria-label="الوضع الداكن"><i></i></button>
+      </div>
+
+      <div class="ms-row">
+        <span class="em">🔑</span>
+        <div class="t"><b>مفتاح Gemini API</b><p>محفوظ على جهازك انت بس، ووردة مش بتخزنه عندها.</p></div>
+        <button class="ms-key" id="msKey" type="button">افتح المفتاح</button>
+      </div>
+    </div>
+    <div class="ms-ft">
+      <button class="ms-save" id="msSave" type="button">حفظ وإغلاق</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
 <script src="config.js"></script>

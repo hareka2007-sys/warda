@@ -20,13 +20,14 @@ const S = {
   chat: LS.get('chat', []), lectures: LS.get('lectures', []), lecText: LS.get('lectext', {}),
   wrongs: LS.get('wrongs', []), notes: LS.get('notes', []), plan: LS.get('plan', null), stats: LS.get('stats', {}),
   gpaRows: LS.get('gpa', [{ name: 'Math 1', h: 3, g: 'A-' }, { name: 'Physics 1', h: 3, g: 'B+' }]),
-  active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0)
+  active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0),
+  style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1)
 };
-const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused'];
+const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual'];
 let sb = null, session = null, pushTimer = null;
 function save(...keys) {
   keys.forEach(k => {
-    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid' };
+    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual' };
     let ok = LS.set(map[k], S[k]);
     if (!ok && k === 'sessions') { while (!ok && S.sessions.length > 1) { S.sessions.pop(); ok = LS.set('sessions', S.sessions); } }
     if (!ok && k === 'chat') { S.chat = S.chat.slice(-10); LS.set('chat', S.chat); }
@@ -150,6 +151,7 @@ function renderTodayPlan() {
 /* ---------- API ---------- */
 async function token() { if (!sb) return ''; try { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ''; } catch (e) { return ''; } }
 async function api(body) {
+  body = Object.assign({}, body, { style: S.style, spiritual: S.spiritual ? 1 : 0 });
   const headers = { 'Content-Type': 'application/json' };
   const t = await token(); if (t) headers.Authorization = 'Bearer ' + t;
   const k = LS.get('key', ''); if (k) headers['X-Gemini-Key'] = k;
@@ -952,10 +954,43 @@ function renderStats() {
   box.append(twoCol(main, side));
 }
 
+/* ---------- إعدادات المذاكرة (بانل) ---------- */
+const STYLE_NAMES = { fun: 'ودود ومرح 😄', calm: 'ودود وهادئ 😌', formal: 'رسمي وأكاديمي 🎓' };
+function syncStudyPanel() {
+  const o = $('#msOv'); if (!o) return;
+  $$('#ms .ms-opt', o).forEach(b => { const on = b.dataset.style === S.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+  const sp = $('#msSpiritual'), dk = $('#msDark');
+  if (sp) { sp.classList.toggle('on', !!S.spiritual); sp.setAttribute('aria-checked', S.spiritual ? 'true' : 'false'); }
+  if (dk) { dk.classList.toggle('on', S.theme === 'dark'); dk.setAttribute('aria-checked', S.theme === 'dark' ? 'true' : 'false'); }
+}
+function openStudySettings() {
+  const o = $('#msOv'); if (!o) return;
+  syncStudyPanel(); o.hidden = false;
+  const box = $('#ms', o); if (box) box.focus({ preventScroll: true });
+}
+function closeStudySettings() { const o = $('#msOv'); if (o) o.hidden = true; }
+function bindStudyPanel() {
+  const o = $('#msOv'); if (!o) return;
+  $$('#ms .ms-opt', o).forEach(b => { b.onclick = () => { S.style = b.dataset.style; save('style'); syncStudyPanel(); }; });
+  const sp = $('#msSpiritual'); if (sp) sp.onclick = () => { S.spiritual = S.spiritual ? 0 : 1; save('spiritual'); syncStudyPanel(); };
+  const dk = $('#msDark'); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); syncStudyPanel(); };
+  const kb = $('#msKey'); if (kb) kb.onclick = () => { closeStudySettings(); go('key'); };
+  const x = $('#msX'); if (x) x.onclick = closeStudySettings;
+  const sv = $('#msSave'); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme'); closeStudySettings(); toast('اتحفظ ✓'); };
+  o.onclick = e => { if (e.target === o) closeStudySettings(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !o.hidden) closeStudySettings(); });
+}
+
 /* ---------- الإعدادات ---------- */
 function renderSettings() {
   const box = $('#settingsBox'); if (!box) return; box.innerHTML = '';
   const main = el('div', 'col main'), side = el('div', 'col side');
+  const ss = el('div', 'card');
+  ss.innerHTML = cardHead('gear', 'إعدادات المذاكرة', 'أسلوب الشرح: ' + (STYLE_NAMES[S.style] || STYLE_NAMES.fun)) +
+    '<div class="note">أسلوب الشرح واللمسات الإيمانية والوضع الداكن والمفتاح، كله في مكان واحد.</div>';
+  const sob = el('button', 'btn full', 'افتح إعدادات المذاكرة'); sob.style.marginTop = '11px'; sob.onclick = openStudySettings;
+  ss.append(sob);
+  main.append(ss);
   const th = el('div', 'card');
   th.innerHTML = cardHead('gear', 'المظهر', S.theme === 'dark' ? 'الوضع الحالي: ليلي' : 'الوضع الحالي: فاتح') +
     '<div class="item"><span class="ic pink">' + uiIco('moon') + '</span><div class="t"><b>الوضع الليلي</b><span>مريح للعين بالليل</span></div>' +
@@ -1071,7 +1106,8 @@ function init() {
   renderQuick(); setupMic();
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
-  bind('#settingsBtn', () => go('settings'));
+  bind('#settingsBtn', () => openStudySettings());
+  bindStudyPanel();
   bind('#keyBtn', () => go('key'));
   bind('#historyBtn', () => showHistory());
   bind('#uploadBtn', () => $('#fileIn').click());
@@ -1088,6 +1124,6 @@ function init() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (DEMO) console.info('وردة: وضع تجريبي. ضيف بيانات Supabase في config.js.');
 }
-window.__warda = { buildPlan, md, gradeOf, S, go }; // للاختبار
+window.__warda = { buildPlan, md, gradeOf, S, go, openStudySettings, closeStudySettings }; // للاختبار
 init();
 })();
