@@ -41,7 +41,7 @@ b,strong{font-weight:600}
 .topbar-in{max-width:1120px;margin:0 auto;height:74px;display:flex;align-items:center;gap:12px;padding:0 24px}
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
 .blogo{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--pink),var(--pink-2));display:grid;place-items:center;flex:none;box-shadow:0 4px 10px -4px rgba(217,64,127,.7)}
-.blogo img{width:26px;height:26px;border-radius:6px;display:block}
+.blogo img{width:100%;height:100%;border-radius:0;display:block;object-fit:contain}
 .brand .bt{min-width:0}
 .brand b{font-size:19px;font-weight:700;display:block;line-height:1.25}
 .brand span{display:block;font-size:11.5px;color:var(--muted);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -59,8 +59,8 @@ b,strong{font-weight:600}
 /* ---------- البانر ---------- */
 .welcome{background:var(--pink-50);border:1px solid var(--pink-line);border-radius:18px;padding:13px 16px;display:flex;align-items:center;gap:13px;flex:none}
 .welcome[hidden]{display:none}
-.welcome .ava{width:40px;height:40px;border-radius:50%;background:var(--card);border:1px solid var(--pink-line);display:grid;place-items:center;flex:none}
-.welcome .ava img{width:24px;height:24px;border-radius:5px}
+.welcome .ava{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--pink),var(--pink-2));border:0;display:grid;place-items:center;flex:none;overflow:hidden}
+.welcome .ava img{width:100%;height:100%;border-radius:0;display:block;object-fit:contain}
 .welcome .wt{flex:1;min-width:0}
 .welcome .wt b{font-size:14.5px;font-weight:600;display:block}
 .welcome .wt p{margin:0;font-size:12.8px;color:var(--ink-2);line-height:1.6}
@@ -82,9 +82,10 @@ b,strong{font-weight:600}
 #views{flex:1;min-height:0;display:flex;flex-direction:column}
 .view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .view[hidden]{display:none}
-.grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:18px;align-items:start;flex:1;min-height:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:minmax(0,1fr);gap:18px;align-items:stretch;flex:1;min-height:0}
 .col{display:flex;flex-direction:column;gap:16px;min-width:0}
 .col.main{min-height:0}
+.col.side{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--pink-line) transparent;padding-inline-end:2px}
 @media (max-width:1279px){
   .grid{grid-template-columns:minmax(0,1fr)}
   .col.side{display:none}
@@ -117,7 +118,7 @@ b,strong{font-weight:600}
 .link{border:0;background:none;color:var(--pink-d);font:inherit;font-size:12.2px;cursor:pointer;padding:6px 0}
 
 /* ---------- الشات ---------- */
-.card.chat{padding:0;display:flex;flex-direction:column;height:calc(100dvh - 268px);min-height:460px;overflow:hidden}
+.card.chat{padding:0;display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
 .chat-hd{display:flex;align-items:center;gap:11px;padding:14px 18px;border-bottom:1px solid var(--line-2);flex:none}
 .chat-hd .ct{flex:1;min-width:0}
 .chat-hd .ct b{display:block;font-size:14.5px;font-weight:600;line-height:1.35}
@@ -234,8 +235,9 @@ input,select,textarea{font-family:inherit}
 /* ---------- الموبايل ---------- */
 @media (max-width:767px){
   .topbar-in{height:62px;padding:0 14px;gap:8px}
-  .blogo{width:34px;height:34px}.blogo img{width:21px;height:21px}
+  .blogo{width:34px;height:34px}.blogo img{width:100%;height:100%}
   .brand b{font-size:16px}.brand span{display:none}
+  .brand .blogo{display:grid}
   .tbtn{height:34px;font-size:12px;padding:0 10px}
   .tbtn.sq{width:34px;padding:0}
   .tbtn#settingsBtn,.tbtn#historyBtn{display:none}
@@ -248,7 +250,7 @@ input,select,textarea{font-family:inherit}
   .tabs{margin:11px 0;gap:6px}
   .tabs button{height:34px;font-size:12px;padding:0 11px}
   .card{padding:14px;border-radius:18px}
-  .card.chat{height:calc(100dvh - 232px);min-height:380px}
+  .card.chat{height:100%;min-height:0}
   .chat-hd{padding:11px 13px}
   .scroll{padding:12px 13px;gap:10px}
   .msg-u,.msg-b{font-size:13px;max-width:100%}
