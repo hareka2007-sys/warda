@@ -1401,6 +1401,7 @@ function renderHome() {
 }
 function go(v, anchor) {
   $$('.view').forEach(x => x.hidden = x.id !== 'v-' + v); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v) LS.set('tab', v);
   if (v === 'home') renderHome();
   if (v === 'chat') { const w = $('#upStatus'); if (w && w.className === 'ok') upHide(); }
   if (v === 'chat') { renderChatSide(); scrollDown(); }
@@ -1748,7 +1749,11 @@ function showApp() {
   const nm = session && session.user && session.user.user_metadata && session.user.user_metadata.full_name;
   const h = $('#hello'); if (h) h.textContent = nm ? 'أهلاً يا ' + String(nm).trim().split(' ')[0] : 'أهلاً بيك في وردة';
   renderAll();
-  if (!appShown) { appShown = true; go('home'); }   // الرئيسية أول فتحة بس، مش مع كل تحديث جلسة
+  if (!appShown) {   // أول فتحة بس: نرجّع آخر تاب كان واقف عليه، ولو مش موجود نروح للرئيسية
+    appShown = true;
+    const last = LS.get('tab', 'home');
+    go($('#tabs button[data-v="' + last + '"]') ? last : 'home');
+  }
 }
 function authErr(e) { const m = (e && e.message) || ''; if (/Invalid login/i.test(m)) return 'الإيميل أو كلمة السر غلط.'; if (/already registered/i.test(m)) return 'الإيميل ده مسجّل. جرّب تدخل.'; if (/Email not confirmed/i.test(m)) return 'أكّد الإيميل من الرسالة اللي وصلتك الأول.'; if (/rate limit|too many/i.test(m)) return 'محاولات كتير. استنى شوية.'; if (/password/i.test(m)) return 'كلمة السر ضعيفة. 8 حروف على الأقل.'; return 'حصل خطأ. جرّب تاني.'; }
 function setupAuth() {
