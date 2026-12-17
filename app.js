@@ -322,7 +322,8 @@ async function answerAction(k, label, text, btn) {
     if (k === 'quiz') {
       const r = await api({ mode: 'quiz', count: 1, lecture_text: text.slice(0, 12000), lecture_name: lec ? lec.name : 'الشرح اللي فات' });
       const q = (r.questions && r.questions[0]) || null;
-      if (!q) throw new Error('معرفتش أعملك سؤال دلوقتي. جرّب تاني.');
+      const okQ = q && Array.isArray(q.options) && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length;
+      if (!okQ) throw new Error('معرفتش أعملك سؤال مظبوط دلوقتي. جرّب تاني.');
       t.remove();
       const m = { role: 'b', text: 'سؤال على اللي فوق 👇', quiz: Object.assign({}, q, { lecture: lec ? lec.name : '' }) };
       pushChat(m); chatLog().append(botBubble(m)); scrollDown();

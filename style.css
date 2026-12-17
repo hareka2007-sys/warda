@@ -157,3 +157,13 @@ body.dark #v-chat::before{opacity:.10}
   #homeBox .hbadge{justify-self:start}
   #homeBox .hmeta{grid-column:2;grid-row:1/-1;align-self:center;margin:0;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.32);border-radius:16px;padding:16px 20px;font-size:13.5px;font-weight:800;text-align:center;line-height:1.8;max-width:190px}
 }
+
+/* ---------- إصلاحات: التابات + هيدر الشات ---------- */
+@media(min-width:761px){#tabs{flex-wrap:wrap;overflow:visible;row-gap:6px}}
+@media(max-width:1560px) and (min-width:761px){#tabs{gap:6px}#tabs button{padding:0 12px;font-size:12.6px}}
+@media(max-width:760px){
+  .chat-hd{flex-wrap:wrap;row-gap:6px}
+  .chat-hd .ct{flex:1 1 0;min-width:0}
+  .chat-hd .end{flex:1 1 100%;order:4;margin-inline-start:0;justify-content:flex-start;min-width:0}
+  .chat-hd .end .ctx{max-width:100%}
+}
