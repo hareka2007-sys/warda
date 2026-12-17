@@ -108,7 +108,7 @@ function copyText(t) {
   function fallback() { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('معرفتش أنسخ'); } a.remove(); }
 }
 const plain = html => { const d = document.createElement('div'); d.innerHTML = html; return d.innerText || d.textContent || ''; };
-function scrollDown(id) { const s = $(id || '#chatScroll'); requestAnimationFrame(() => s.scrollTop = s.scrollHeight); }
+function scrollDown(id) { const s = $(id || '#chatScroll'); const log = $('#chatLog'); const empty = !log || log.children.length <= 1; requestAnimationFrame(() => { s.scrollTop = empty ? 0 : s.scrollHeight; }); }
 
 /* ---------- جملة اليوم ---------- */
 const QUOTES = ['كل مادة بتخلصها النهارده بتفتحلك باب في الترم الجاي. كمّل!', 'خطوة صغيرة كل يوم أحسن من مذاكرة ليلة الامتحان.', 'مش لازم تكون مثالي، لازم تكمّل.', 'اللي بيذاكر النهارده بيرتاح يوم الامتحان.', 'الفهم أهم من الحفظ. اسأل لحد ما تفهم.', 'غلطة النهارده هي نقطة بتكسبها يوم الامتحان.', 'ركّز 25 دقيقة، وبعدين ريّح 5. وكرر.', 'الهندسة بتتبني طوبة طوبة. ابدأ بالأساس.', 'أنت أقوى من اللي بتفتكره.', 'نام كويس. المخ بيثبّت المعلومة وانت نايم.', 'سؤال "ليه؟" هو أقصر طريق للفهم.', 'ابدأ بالمادة الصعبة وانت نشيط.', 'كل مسألة بتحلها بتخليك أسرع في اللي بعدها.', 'التعب مؤقت، والتقدير بيفضل.', 'ذاكر شوية كل يوم، مش كتير مرة واحدة.', 'لو واقف عند حاجة، اطلب مثال تاني.', 'الأسئلة الغلط هي كنزك، راجعها.', 'مفيش حد وُلد فاهم Math. كلنا بنتعلم.', 'ريّح دماغك: مشي 10 دقايق بيفرق.', 'حدد هدف النهارده وخلّصه.', 'النجاح من 60%. وانت هتوصل أبعد من كده.', 'اشرب مياه وكمّل.', 'قارن نفسك بنفسك إمبارح، مش بحد تاني.', 'الامتحان مش عدو، هو فرصة تثبت اللي اتعلمته.', 'لخّص بكلامك. اللي تقدر تشرحه، تكون فهمته.', 'ابعد عن الموبايل ساعة وهتتفاجئ.', 'يوم راحة في الأسبوع بيخليك تكمّل أطول.', 'اتعلم من كل غلطة وابتسم.', 'قدّامك ترم جديد وفرصة جديدة.', 'حورس جامعتك، وانت بتبني مستقبلك فيها.'];
@@ -143,7 +143,7 @@ function renderTodayPlan() {
   const r = buildPlan(S.plan); if (r.error) return;
   const today = ymd(new Date()), row = r.rows.find(x => x.date === today);
   const dleft = Math.ceil((parseDate(r.exam) - new Date()) / DAY);
-  box.textContent = '📅 النهارده: ' + (row ? row.text : (S.plan.rest !== '' && +S.plan.rest === new Date().getDay() ? 'يوم راحة. ريّح.' : 'مفيش حاجة في الخطة')) + ' · فاضل ' + dleft + ' يوم على الامتحان' + (S.plan.name ? ' (' + S.plan.name + ')' : '');
+  box.textContent = '📅 النهارده: ' + (row ? row.text : (S.plan.rest !== '' && +S.plan.rest === new Date().getDay() ? 'يوم راحة. ريّح.' : 'مفيش حاجة في الخطة')) + ' · فاضل ' + dleft + ' ' + arPlural(dleft, ['يوم','يومين','أيام','يوم']) + ' على الامتحان' + (S.plan.name ? ' (' + S.plan.name + ')' : '');
   box.hidden = false;
 }
 
@@ -573,7 +573,7 @@ function renderQuizHome() {
   }
   main.append(c1);
   const c2 = el('div', 'card');
-  c2.innerHTML = cardHead('doc', 'محاضرات جاهزة للاختبار', S.lectures.length ? S.lectures.length + ' محاضرة' : 'مفيش محاضرات');
+  c2.innerHTML = cardHead('doc', 'محاضرات جاهزة للاختبار', S.lectures.length ? S.lectures.length + ' ' + arPlural(S.lectures.length, ['محاضرة','محاضرتين','محاضرات','محاضرة']) : 'مفيش محاضرات');
   if (!S.lectures.length) c2.append(el('div', 'muted', 'كل محاضرة ترفعها تقدر تعمل منها اختبار على طول.'));
   S.lectures.slice(0, 6).forEach(l => {
     const d = el('div', 'item');
@@ -782,6 +782,12 @@ const UI_ICONS = {
   ext: '<path d="M14 4.4h5.6V10M19.6 4.4 11 13"/><path d="M18.4 14v4.6a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.6V7.8A1.8 1.8 0 0 1 5.8 6H10"/>'
 };
 function uiIco(n, cls) { return '<svg class="' + (cls || 'ico') + '" viewBox="0 0 24 24" aria-hidden="true">' + (UI_ICONS[n] || '') + '</svg>'; }
+function arPlural(n, forms) {
+  if (n === 1) return forms[0];
+  if (n === 2) return forms[1];
+  if (n >= 3 && n <= 10) return forms[2];
+  return forms[3];
+}
 function cardHead(icon, title, sub, end) {
   return '<div class="chead"><span class="chip-i">' + uiIco(icon) + '</span><div class="ct"><b>' + esc(title) + '</b><span>' + esc(sub || '') + '</span></div>' + (end ? '<div class="end">' + end + '</div>' : '') + '</div>';
 }
@@ -825,7 +831,7 @@ function renderChatSide() {
   today.append(b1); side.append(today);
   const mis = el('div', 'card');
   mis.innerHTML = cardHead('star', 'أخطائي', 'أسئلة محفوظة من اختباراتك') +
-    '<div class="statrow"><b>' + S.wrongs.length + '</b><span>سؤال محفوظ</span></div>';
+    '<div class="statrow"><b>' + S.wrongs.length + '</b><span>' + arPlural(S.wrongs.length, ['سؤال محفوظ','سؤالين محفوظين','أسئلة محفوظة','سؤال محفوظ']) + '</span></div>';
   const b2 = el('button', 'btn full', 'راجع الأخطاء'); b2.style.marginTop = '12px'; b2.onclick = () => go('hard');
   mis.append(b2); side.append(mis);
 }
@@ -835,7 +841,7 @@ function renderLec() {
   const box = $('#lecBox'); if (!box) return; box.innerHTML = '';
   const main = el('div', 'col main'), side = el('div', 'col side');
   const c = el('div', 'card');
-  c.innerHTML = cardHead('doc', 'محاضراتي', S.lectures.length ? S.lectures.length + ' محاضرة محفوظة على جهازك' : 'لسه مفيش محاضرات');
+  c.innerHTML = cardHead('doc', 'محاضراتي', S.lectures.length ? S.lectures.length + ' ' + arPlural(S.lectures.length, ['محاضرة محفوظة','محاضرتين محفوظتين','محاضرات محفوظة','محاضرة محفوظة']) + ' على جهازك' : 'لسه مفيش محاضرات');
   const list = el('div'); list.id = 'lecList'; c.append(list); main.append(c);
   const drop = el('div', 'card');
   drop.innerHTML = '<div class="drop"><div class="di">' + uiIco('cloud') + '</div><b>ارفع محاضرة</b><span>PDF أو صورة أو TXT — تقدر ترفع كذا ملف مع بعض، من غير حد يومي.</span></div>';
@@ -1003,7 +1009,7 @@ function renderPlanSide() {
   }
   c.insertAdjacentHTML('beforeend', totalN
     ? '<div class="statrow"><b>' + doneN + '</b><span>من ' + totalN + ' يوم</span></div><div class="bar"><i style="width:' + Math.round(100 * doneN / totalN) + '%"></i></div>' +
-      '<div class="muted" style="font-size:11.4px;margin-top:8px">فاضل ' + dleft + ' يوم على الامتحان</div>' +
+      '<div class="muted" style="font-size:11.4px;margin-top:8px">فاضل ' + dleft + ' ' + arPlural(dleft, ['يوم','يومين','أيام','يوم']) + ' على الامتحان</div>' +
       '<div class="note" style="margin-top:10px">النهاردة: ' + esc(todayLine) + '</div>'
     : '<div class="muted" style="font-size:12px">اعمل الخطة الأول وهتشوف تقدمك هنا.</div>');
   prog.append(c);
