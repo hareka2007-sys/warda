@@ -69,14 +69,18 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ 
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-const LATIN = /(\(?[A-Za-z0-9][A-Za-z0-9]*(?:[ \-\/'.^_+=()][A-Za-z0-9]+)*[)\]?!]*)/;
+const LATIN = /(\(?[A-Za-z0-9][A-Za-z0-9]*(?:[ \-\/'.^_+=()][A-Za-z0-9]+)*[)\]?!+]*)/;
 function inline(raw, maths) {
   // 1) حماية المعادلات 2) تلوين الكلمات الإنجليزي 3) bold وcode
   let t = String(raw || '');
   t = t.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (m, a, b) => { if (!a && /^\s*[A-F](?:\+|-|\^\{?\+\}?|\^\{?-\}?)?\s*$/.test(b)) return '\uE002' + b.replace(/[\s{}^]/g, '') + '\uE003'; maths.push({ tex: (a || b).trim(), display: !!a }); return '\uE000' + (maths.length - 1) + '\uE001'; });
   const gr = []; t = t.replace(/\uE002([^\uE003]*)\uE003/g, (m, g) => { gr.push(g); return '\uE004' + (gr.length - 1) + '\uE005'; });
   const parts = t.split(LATIN);
-  t = parts.map((p, i) => i % 2 && /[A-Za-z]/.test(p) ? '<span class="en">' + esc(p) + '</span>' : esc(p)).join('');
+  t = parts.map((p, i) => {
+    if (!(i % 2) || !/[A-Za-z]/.test(p)) return esc(p);
+    const words = p.trim().split(/\s+/).length;
+    return (p.length <= 28 && words <= 4) ? '<span class="en">' + esc(p) + '</span>' : '<span class="enl" dir="ltr">' + esc(p) + '</span>';
+  }).join('');
   t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
   t = t.replace(/\uE004(\d+)\uE005/g, (m, n) => '<span class="gsym">' + esc(gr[+n]) + '</span>');
   return t.replace(/\uE000(\d+)\uE001/g, (m, n) => katexHtml(maths[+n]));
@@ -473,7 +477,7 @@ function clearChat() { newChat(); }
 function renderExplain(box, ex, lec, all) {
   box.innerHTML = '';
   const N = ex.steps.length;
-  const head = el('div', null, '<b>' + esc(ex.title || lec.name) + '</b> <span class="tag">' + N + ' خطوات' + (lec.pages ? ' · ' + lec.pages + ' صفحة' : '') + '</span><h4>ملخص المحاضرة</h4>' + md(ex.summary));
+  const head = el('div', null, '<b dir="auto">' + esc(ex.title || lec.name) + '</b> <span class="tag">' + N + ' خطوات' + (lec.pages ? ' · ' + lec.pages + ' صفحة' : '') + '</span><h4>ملخص المحاضرة</h4>' + md(ex.summary));
   if (ex.key_terms && ex.key_terms.length) head.innerHTML += '<h4>المصطلحات</h4><ul>' + ex.key_terms.map(t => '<li><span class="en">' + esc(t.en) + '</span>: ' + esc(t.ar) + '</li>').join('') + '</ul>';
   const steps = el('div'); const tail = el('div');
   box.append(head, steps, tail);
@@ -489,10 +493,10 @@ function renderExplain(box, ex, lec, all) {
   }
   function stepEl(i) {
     const s = ex.steps[i]; const d = el('div', 'step');
-    d.innerHTML = '<div><span class="n">' + (i + 1) + '</span><b>' + esc(s.title) + '</b> <small class="muted">(' + (i + 1) + ' من ' + N + ')</small></div>' + md(s.body) + eqHtml(s.equation) + flowHtml(s.diagram);
+    d.innerHTML = '<div><span class="n">' + (i + 1) + '</span><b dir="auto">' + esc(s.title) + '</b> <small class="muted">(' + (i + 1) + ' من ' + N + ')</small></div>' + md(s.body) + eqHtml(s.equation) + flowHtml(s.diagram);
     const extra = el('div'); d.append(extra);
     if (s.check) {
-      const ck = el('div', 'check'); ck.innerHTML = '<b style="color:var(--rose)">سؤال سريع:</b> ' + inline(s.check.q, []); let done = false;
+      const ck = el('div', 'check'); ck.innerHTML = '<b style="color:var(--rose)">سؤال سريع:</b><div dir="auto">' + inline(s.check.q, []) + '</div>'; let done = false;
       const why = el('div', 'muted');
       s.check.options.forEach((o, k) => {
         const b = el('button', 'opt'); b.type = 'button'; b.innerHTML = inline(o, []);
