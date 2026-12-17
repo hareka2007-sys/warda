@@ -1291,8 +1291,8 @@ function renderPlanSide() {
     }
   }
   c.insertAdjacentHTML('beforeend', totalN
-    ? '<div class="statrow"><b>' + doneN + '</b><span>من ' + totalN + ' يوم</span></div><div class="bar"><i style="width:' + Math.round(100 * doneN / totalN) + '%"></i></div>' +
-      '<div class="muted" style="font-size:11.4px;margin-top:8px">فاضل ' + dleft + ' ' + arPlural(dleft, ['يوم','يومين','أيام','يوم']) + ' على الامتحان</div>' +
+    ? '<div class="statrow"><b>' + arNum(doneN) + '</b><span>من ' + arNum(totalN) + ' يوم</span></div><div class="bar"><i style="width:' + Math.round(100 * doneN / totalN) + '%"></i></div>' +
+      '<div class="muted" style="font-size:11.4px;margin-top:8px">فاضل ' + arCount(dleft, ['يوم','يومين','أيام','يوم']) + ' على الامتحان</div>' +
       '<div class="note" style="margin-top:10px">النهاردة: ' + esc(todayLine) + '</div>'
     : '<div class="muted" style="font-size:12px">اعمل الخطة الأول وهتشوف تقدمك هنا.</div>');
   prog.append(c);
