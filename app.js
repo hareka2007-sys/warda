@@ -8,6 +8,7 @@ const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const GEMINI_URL = 'https://aistudio.google.com/apikey';
 const DAY = 86400000;
+const PREVIEW = !!(window.WARDA_CONFIG && window.WARDA_CONFIG.PREVIEW);
 
 /* ---------- تخزين ---------- */
 const LS = {
@@ -39,7 +40,7 @@ function mergeSessions(a, b) {
   return Array.from(m.values()).sort((x, y) => (y.pin ? 1 : 0) - (x.pin ? 1 : 0) || y.ts - x.ts).slice(0, 30);
 }
 function schedulePush() {
-  if (!sb || !session) return;
+  if (PREVIEW || !sb || !session) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
     try {
@@ -137,7 +138,7 @@ function buildPlan(p, from) {
 }
 function fmtDate(s) { const d = parseDate(s); return d ? d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }) : s; }
 function renderTodayPlan() {
-  const box = $('#todayPlan'); box.hidden = true;
+  const box = $('#todayPlan'); if (!box) return; box.hidden = true;
   if (!S.plan) return;
   const r = buildPlan(S.plan); if (r.error) return;
   const today = ymd(new Date()), row = r.rows.find(x => x.date === today);
@@ -336,6 +337,7 @@ async function uploadAndExplain(note) {
 function renderPending() {
   const p = $('#pending'); p.innerHTML = ''; p.hidden = true;
   pendingFiles.forEach((f, i) => { const x = el('span', 'pill', esc(f.name)); const b = el('button', null, '✕'); b.type = 'button'; b.setAttribute('aria-label', 'شيل الملف'); b.onclick = () => { pendingFiles.splice(i, 1); renderPending(); }; x.append(b); p.append(x); p.hidden = false; });
+  renderChatCtx();
   if (!pendingFiles.length && S.active && lectureById(S.active)) { const l = lectureById(S.active); const x = el('span', 'pill', '📖 ' + esc(l.name) + ' (الشات بيتكلم عنها)'); const b = el('button', null, '✕'); b.type = 'button'; b.setAttribute('aria-label', 'شيل المحاضرة'); b.onclick = () => { S.active = null; save('active'); renderPending(); }; x.append(b); p.append(x); p.hidden = false; }
 }
 function renderQuick() {
@@ -472,7 +474,8 @@ function pomoPaint() {
   u.box.className = 'card pomo ' + pomo.mode;
 }
 function pomoCard() {
-  const c = el('div', 'card pomo'); c.innerHTML = '<h3>⏱ مؤقت التركيز (بومودورو)</h3><div class="pomo-mode"></div><div class="pomo-time">25:00</div><div class="bar"><i></i></div><div class="muted pomo-cnt"></div>';
+  const c = el('div', 'card pomo');
+  c.innerHTML = cardHead('clock', 'بومودورو', 'جلسة شغل 25 دقيقة') + '<div class="pomo-mode"></div><div class="pomo-time">25:00</div><div class="bar"><i></i></div><div class="muted pomo-cnt"></div>';
   const row = el('div', 'row-btns');
   const go1 = el('button', 'chip p', 'ابدأ'); go1.type = 'button';
   const rs = el('button', 'chip', 'من الأول'); rs.type = 'button';
@@ -552,35 +555,39 @@ const BOX_DAYS = [2, 5, 10, 20];
 /* ---------- الاختبارات ---------- */
 let quiz = null;
 function renderQuizHome() {
-  const box = $('#quizBox'); if (quiz) return; box.innerHTML = '';
-  const c1 = el('div', 'card'); c1.innerHTML = '<h3>اختبار من محاضرة</h3>';
+  const box = $('#quizBox'); if (!box) return; if (quiz) return; box.innerHTML = '';
+  const main = el('div', 'col main'), side = el('div', 'col side');
+  const c1 = el('div', 'card');
+  c1.innerHTML = cardHead('quiz', 'اختبار من محاضرة', 'الأسئلة بتتولد من المحاضرة نفسها');
   if (!S.lectures.length) c1.append(el('div', 'muted', 'ارفع محاضرة في الشات الأول، وبعدها اعمل اختبار منها.'));
   else {
-    const sel = el('select'); sel.id = 'qLec'; S.lectures.forEach(l => { const o = el('option', null, esc(l.name)); o.value = l.id; if (l.id === S.active) o.selected = true; sel.append(o); });
-    const cnt = el('select'); cnt.id = 'qCnt'; [5, 8, 10, 12].forEach(n => { const o = el('option', null, n + ' أسئلة'); o.value = n; if (n === 8) o.selected = true; cnt.append(o); });
-    const go1 = el('button', 'btn', 'ابدأ الاختبار'); go1.style.marginTop = '10px'; go1.onclick = () => startQuiz(sel.value, +cnt.value);
-    c1.append(el('label', 'f', 'المحاضرة'), sel, el('label', 'f', 'عدد الأسئلة'), cnt, go1);
+    const sel = el('select'); sel.id = 'qLec';
+    S.lectures.forEach(l => { const o = el('option', null, esc(l.name)); o.value = l.id; if (l.id === S.active) o.selected = true; sel.append(o); });
+    const cnt = el('select'); cnt.id = 'qCnt';
+    [5, 8, 10, 12].forEach(n => { const o = el('option', null, n + ' أسئلة'); o.value = n; if (n === 8) o.selected = true; cnt.append(o); });
+    c1.append(el('label', 'f', 'المحاضرة'), sel, el('label', 'f', 'عدد الأسئلة'), cnt);
+    const go1 = el('button', 'btn p full', 'ابدأ الاختبار'); go1.style.marginTop = '14px';
+    go1.onclick = () => startQuiz(sel.value, +cnt.value);
+    c1.append(go1);
+    c1.insertAdjacentHTML('beforeend', '<div class="muted" style="font-size:11.4px;margin-top:9px;line-height:1.7">التصحيح فوري مع شرح لكل إجابة، وأي سؤال تغلط فيه بيتحفظ في أسئلة الصعبة.</div>');
   }
-  const due = S.wrongs.filter(w => w.due <= Date.now());
-  const c2 = el('div', 'card'); c2.innerHTML = '<h3>أسئلتي الغلط (' + S.wrongs.length + ') ' + (due.length ? '<span class="tag">' + due.length + ' جاهزة للمراجعة</span>' : '') + '</h3>';
-  if (!S.wrongs.length) c2.append(el('div', 'muted', 'لسه مفيش. أي سؤال هتغلط فيه بيتحفظ هنا وبيرجعلك بعد يومين.'));
-  S.wrongs.slice(0, 6).forEach(w => { const r = el('div', 'row'); r.innerHTML = '<span>' + inline(w.q.slice(0, 80), []) + '</span><span class="tag">' + (w.count > 1 ? 'غلطت ' + w.count + ' مرات' : 'مرة') + '</span>'; c2.append(r); });
-  if (S.wrongs.length) {
-    const b1 = el('button', 'btn', due.length ? 'راجع الجاهز دلوقتي (' + due.length + ')' : 'راجع كل الأسئلة الغلط'); b1.style.marginTop = '8px'; b1.onclick = () => startReview(due.length ? due : S.wrongs.slice());
-    c2.append(b1);
-    const b2 = el('button', 'link', 'مسح كل الأسئلة الغلط'); b2.onclick = () => { if (confirm('تمسح كل الأسئلة الغلط؟')) { S.wrongs = []; save('wrongs'); renderQuizHome(); } }; c2.append(b2);
-  }
-  const cf = el('div', 'card'); cf.innerHTML = '<h3>الحاجات اللي مفهمتهاش (' + S.confused.length + ')</h3>';
-  if (!S.confused.length) cf.append(el('div', 'muted', 'أي رد في الشات تدوس عليه «مفهمتش» بيتحفظ هنا، وتقدر تتختبر فيه.'));
-  else {
-    S.confused.slice(0, 4).forEach(x => { const r = el('div', 'row'); r.append(el('span', null, esc(x.text.slice(0, 80)))); cf.append(r); });
-    const bq = el('button', 'btn', 'اختبرني في اللي مفهمتوش'); bq.style.marginTop = '8px'; bq.onclick = () => startConfusedQuiz(); cf.append(bq);
-    const bc = el('button', 'link', 'مسح القائمة'); bc.onclick = () => { if (confirm('تمسح القائمة؟')) { S.confused = []; save('confused'); renderQuizHome(); } }; cf.append(bc);
-  }
-  const c3 = el('div', 'card'); c3.innerHTML = '<h3>مستواك</h3>'; const names = Object.keys(S.stats);
-  if (!names.length) c3.append(el('div', 'muted', 'بعد أول أسئلة هتشوف نسبة الصح لكل محاضرة.'));
-  names.forEach(n => { const s = S.stats[n], p = Math.round(100 * s.c / s.a); const r = el('div', null, '<div class="row"><span>' + esc(n) + '</span><b>' + p + '% (' + s.c + '/' + s.a + ')</b></div><div class="bar"><i style="width:' + p + '%"></i></div>'); c3.append(r); });
-  box.append(c1, weakCard(), c2, cf, c3);
+  main.append(c1);
+  const c2 = el('div', 'card');
+  c2.innerHTML = cardHead('doc', 'محاضرات جاهزة للاختبار', S.lectures.length ? S.lectures.length + ' محاضرة' : 'مفيش محاضرات');
+  if (!S.lectures.length) c2.append(el('div', 'muted', 'كل محاضرة ترفعها تقدر تعمل منها اختبار على طول.'));
+  S.lectures.slice(0, 6).forEach(l => {
+    const d = el('div', 'item');
+    d.innerHTML = '<span class="ic pink">' + uiIco('doc') + '</span><div class="t"><b>' + esc(l.name) + '</b><span>' +
+      (l.pages ? l.pages + ' صفحة · ' : '') + (l.scanned ? 'ملف مصوّر' : Math.round((l.chars || 0) / 1000) + ' ألف حرف') + '</span></div>';
+    const b = el('button', 'btn', 'اختبرني'); b.onclick = () => startQuiz(l.id, 8);
+    const e = el('div', 'end'); e.append(b); d.append(e); c2.append(d);
+  });
+  main.append(c2);
+  side.append(pomoCard());
+  const tip = el('div', 'card');
+  tip.innerHTML = cardHead('target', 'قبل ما تبدأ', 'من تجربتك') + '<div class="note">٨ أسئلة على ٤ اختيارات أحسن من ١٢: بتخلص في ٥ دقايق، والشرح بييجي بعد كل إجابة.</div>';
+  side.append(tip);
+  box.append(twoCol(main, side));
 }
 async function startQuiz(lecId, count) {
   const l = lectureById(lecId); if (!l) { toast('اختار محاضرة'); return; }
@@ -623,18 +630,30 @@ function runQuiz() {
 
 /* ---------- الخطة ---------- */
 function renderPlan() {
-  const box = $('#planBox'); box.innerHTML = '';
+  const box = $('#planBox'); if (!box) return; box.innerHTML = '';
+  const main = el('div', 'col main'), side = el('div', 'col side');
   const p = S.plan || { name: '', exam: '', lectures: 12, hours: 3, rest: '5' };
-  const c = el('div', 'card'); c.innerHTML = '<h3>خطة المذاكرة من تاريخ الامتحان</h3>'
+  const c = el('div', 'card');
+  const restOpts = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+    .map((d, i) => '<option value="' + i + '"' + (String(p.rest) === String(i) ? ' selected' : '') + '>' + d + '</option>').join('');
+  c.innerHTML = cardHead('cal', 'خطة المذاكرة', 'من تاريخ الامتحان لحد ما تخلص')
     + '<label class="f">المادة</label><input id="pName" maxlength="40" placeholder="مثلًا Math 2" value="' + esc(p.name) + '">'
-    + '<label class="f">تاريخ الامتحان</label><input id="pExam" type="date" value="' + esc(p.exam) + '">'
-    + '<label class="f">عدد المحاضرات</label><input id="pLec" type="number" min="1" max="60" value="' + esc(p.lectures) + '">'
-    + '<label class="f">ساعات المذاكرة في اليوم</label><input id="pHrs" type="number" min="1" max="10" value="' + esc(p.hours) + '">'
-    + '<label class="f">يوم الراحة الأسبوعي</label><select id="pRest"><option value="">من غير يوم راحة</option>' + ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'].map((d, i) => '<option value="' + i + '"' + (String(p.rest) === String(i) ? ' selected' : '') + '>' + d + '</option>').join('') + '</select>';
-  const b = el('button', 'btn', 'اعمل الخطة'); b.style.marginTop = '10px';
-  const out = el('div');
-  b.onclick = () => { S.plan = { name: $('#pName').value.trim(), exam: $('#pExam').value, lectures: +$('#pLec').value, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {} }; save('plan'); showPlan(out); renderTodayPlan(); };
-  c.append(b); box.append(pomoCard(), c, out); if (S.plan) showPlan(out);
+    + '<div class="frow"><div><label class="f">تاريخ الامتحان</label><input id="pExam" type="date" value="' + esc(p.exam) + '"></div>'
+    + '<div><label class="f">عدد المحاضرات</label><input id="pLec" type="number" min="1" max="60" value="' + esc(p.lectures) + '"></div></div>'
+    + '<div class="frow"><div><label class="f">ساعات المذاكرة في اليوم</label><input id="pHrs" type="number" min="1" max="10" value="' + esc(p.hours) + '"></div>'
+    + '<div><label class="f">يوم الراحة الأسبوعي</label><select id="pRest"><option value="">من غير يوم راحة</option>' + restOpts + '</select></div></div>';
+  const b = el('button', 'btn p full', 'اعمل الخطة'); b.style.marginTop = '14px';
+  const out = el('div'); out.id = 'planOut';
+  b.onclick = () => {
+    S.plan = { name: $('#pName').value.trim(), exam: $('#pExam').value, lectures: +$('#pLec').value, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {} };
+    save('plan'); showPlan(out); renderTodayPlan(); renderPlanSide(); renderChatSide();
+  };
+  c.append(b); main.append(c, out);
+  side.append(pomoCard());
+  const prog = el('div', 'card'); prog.id = 'planProg'; side.append(prog);
+  box.append(twoCol(main, side));
+  if (S.plan) showPlan(out);
+  renderPlanSide();
 }
 function showPlan(out) {
   out.innerHTML = ''; const r = buildPlan(S.plan);
@@ -647,7 +666,7 @@ function showPlan(out) {
     const t = el('div', null, '<b' + (x.date === today ? ' style="color:var(--rose)"' : '') + '>' + esc(fmtDate(x.date)) + (x.date === today ? ' (النهارده)' : '') + '</b><div class="muted">' + esc(x.text) + '</div>'); row.append(t, cb); list.append(row); });
     if (limit < r.rows.length) { const m = el('button', 'btn sec', 'اعرض كل الأيام (' + r.rows.length + ')'); m.onclick = () => { limit = 999; draw(); }; list.append(m); } }
   draw(); c.append(list); out.append(c);
-  const done2 = Object.keys(done).length; out.append(el('div', 'card', '<h3>تقدمك</h3><div class="row"><span>أيام خلصتها</span><b>' + done2 + ' / ' + r.rows.length + '</b></div><div class="bar"><i style="width:' + Math.round(100 * done2 / r.rows.length) + '%"></i></div>'));
+  renderPlanSide();
 }
 
 /* ---------- الأدوات ---------- */
@@ -658,15 +677,16 @@ function unlocks(code, seen) { seen = seen || new Set(); HUE.courses.filter(c =>
 function needs(code, seen) { seen = seen || new Set(); const c = courseByCode(code); (c ? c.pre : []).forEach(p => { if (!seen.has(p)) { seen.add(p); needs(p, seen); } }); return seen; }
 function chip(code, cls) { const c = courseByCode(code); return '<span class="chip ' + (cls || '') + '">' + esc(code) + (c ? ' ' + esc(c.name) : '') + '</span>'; }
 function renderTools() {
-  const box = $('#toolsBox'); box.innerHTML = '';
+  const box = $('#toolsBox'); if (!box) return; box.innerHTML = '';
+  const _main = el('div', 'col main'), _side = el('div', 'col side');
   // محوّل
   const c1 = el('div', 'card'); c1.id = 't-conv'; c1.innerHTML = '<h3>محوّل النسبة للتقدير</h3><div style="display:flex;gap:10px;align-items:center"><div style="flex:1"><label class="f">النسبة المئوية</label><input id="cvIn" type="number" inputmode="decimal" min="0" max="100" step="0.1" placeholder="مثلًا 86"></div><div class="grade" id="cvOut"><b>—</b><br><small>اكتب نسبة</small></div></div><div class="muted" id="cvNote" style="margin-top:6px">النجاح من ' + HUE.passPct + '% (D = 1.0).</div><details style="margin-top:8px"><summary class="link">جدول التقديرات كامل</summary><table class="tbl"><tr><th>التقدير</th><th>النقاط</th><th>النسبة</th></tr>' + HUE.grades.map((g, i) => '<tr><td style="direction:ltr;text-align:right">' + g.sym + '</td><td>' + fmt1(g.pts) + '</td><td>' + (g.sym === 'F' ? 'أقل من 60%' : g.min + '%' + (i ? ' حتى أقل من ' + HUE.grades[i - 1].min + '%' : ' وأعلى')) + ' · ' + g.ar + '</td></tr>').join('') + '</table></details>';
-  box.append(c1);
+  _main.append(c1);
   $('#cvIn', c1).oninput = e => { const v = parseFloat(e.target.value), o = $('#cvOut', c1); if (isNaN(v) || v < 0 || v > 100) { o.innerHTML = '<b>—</b><br><small>' + (e.target.value ? 'من 0 لـ 100 بس' : 'اكتب نسبة') + '</small>'; return; } const g = gradeOf(v); o.innerHTML = '<b>' + g.sym + '</b><br><small>' + fmt1(g.pts) + ' · ' + g.ar + '</small>'; $('#cvNote', c1).textContent = v < HUE.passPct ? 'أقل من 60%: رسوب في المادة (F).' : 'ناجح ✓ (الحد الأدنى للنجاح ' + HUE.passPct + '%).'; };
   // متطلبات
   const c2 = el('div', 'card'); c2.id = 't-pre'; c2.innerHTML = '<h3>مستكشف المتطلبات السابقة</h3><label class="f">اختار مادة</label>';
   const sel = el('select'); sel.id = 'preSel'; for (let l = 0; l <= 4; l++) { const g = el('optgroup'); g.label = 'ليفل ' + l + (l ? ' (من صورة، راجع الجدول الرسمي)' : ''); HUE.courses.filter(c => c.level === l).forEach(c => { const o = el('option', null, esc(c.code + ' · ' + c.name)); o.value = c.code; if (c.code === 'BAS 012') o.selected = true; g.append(o); }); sel.append(g); }
-  const res = el('div'); c2.append(sel, res); box.append(c2);
+  const res = el('div'); c2.append(sel, res); _side.append(c2);
   const show = () => { const code = sel.value, c = courseByCode(code), n = Array.from(needs(code)), u = Array.from(unlocks(code));
     res.innerHTML = '<div class="muted" style="margin-top:8px">ترم ' + c.sem + ' · ليفل ' + c.level + (c.hrs ? ' · ' + c.hrs + ' ساعات' : '') + '</div><h4 style="margin-top:8px;color:var(--lilac)">لازم تنجح الأول في:</h4>'
       + (n.length ? '<div class="pre">' + n.reverse().map(x => chip(x)).join('<span class="arr">▶</span>') + '<span class="arr">▶</span>' + chip(code, 'p') + '</div>' : '<div class="muted">مفيش متطلب سابق.</div>') + (c.preNote ? '<div class="warn">' + esc(c.preNote) + '</div>' : '')
@@ -694,15 +714,10 @@ function renderTools() {
     if ([cur, H, t, n].some(isNaN) || n <= 0 || t > 4 || cur > 4) { o.hidden = true; return; } const need = (t * (H + n) - cur * H) / n; o.hidden = false;
     o.textContent = need > 4 ? 'مش ممكن توصل ' + t + ' في ترم واحد بالساعات دي. محتاج ' + fmt1(need) + ' والحد الأقصى 4.00.' : need <= 0 ? 'وصلت هدفك بالفعل، حتى لو جبت 0 الترم الجاي (مش هنصحك 😄).' : 'محتاج GPA ' + fmt1(need) + ' في الترم الجاي (' + n + ' ساعة) عشان توصل ' + fmt1(t) + ' تراكمي.'; };
   $$('input', tg).forEach(i => i.oninput = tcalc);
-  c3.append(rows, add, out, tg); box.append(c3); drawRows(); calc();
-  // ملاحظات ومحاضرات
-  const c4 = el('div', 'card'); c4.id = 't-notes'; c4.innerHTML = '<h3>ملاحظاتي</h3><div id="notesList"></div>'; box.append(c4);
-  const c5 = el('div', 'card'); c5.id = 't-lec'; c5.innerHTML = '<h3>محاضراتي</h3><div id="lecList"></div>'; box.append(c5);
-  const c6 = el('div', 'card'); c6.innerHTML = '<h3>الحساب</h3><div class="row"><span class="muted" id="acct"></span></div><button class="btn sec" id="outBtn">تسجيل الخروج</button>'; box.append(c6);
-  $('#acct', c6).textContent = DEMO ? 'وضع تجريبي (من غير حساب)' : (session ? session.user.email : '');
-  $('#outBtn', c6).onclick = async () => { if (sb) { await sb.auth.signOut(); } else toast('مفيش حساب في الوضع التجريبي'); };
-  $('#outBtn', c6).hidden = DEMO;
-  renderNotes(); renderLectures();
+  c3.append(rows, add, out, tg); _main.append(c3); drawRows(); calc();
+  // ملاحظات
+  const c4 = el('div', 'card'); c4.id = 't-notes'; c4.innerHTML = '<h3>ملاحظاتي</h3><div id="notesList"></div>'; _side.append(c4);
+  renderNotes(); box.append(twoCol(_main, _side)); upgradeHeads(box);
 }
 function renderNotes() {
   const b = $('#notesList'); if (!b) return; b.innerHTML = '';
@@ -738,18 +753,278 @@ function renderKey() {
   if (has) { const rm = el('button', 'link', 'مسح المفتاح من جهازي'); rm.style.marginTop = '8px'; rm.onclick = () => { LS.del('key'); renderKey(); }; k.append(rm); }
   k.append(el('p', 'muted', '🔒 المفتاح بيتحفظ في متصفحك بس وبيتبعت مع كل طلب لسيرفر التطبيق عشان يكلّم جوجل. مش بيتكتب في الكود ولا بيتحفظ عندنا. متبعتوش لحد، ومتصوّروش.'));
   const w = el('div', 'card'); w.innerHTML = '<h3>اللي بيفتحه المفتاح</h3><div class="row"><span>تلخيص وشرح المحاضرات خطوة بخطوة</span>✓</div><div class="row"><span>الأسئلة والاختبارات من المحاضرة</span>✓</div><div class="row"><span>الشات بعد ما ترفع ملف</span>✓</div><div class="row"><span>رفع ملفات كتير مع بعض، من غير حد لعدد المحاضرات</span>✓</div>';
-  box.append(g, k, w);
+  box.append(g, k, w); upgradeHeads(box);
+}
+
+
+/* ---------- واجهة الشكل الجديد ---------- */
+const UI_ICONS = {
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  doc: '<path d="M14 2.8H6.6a2 2 0 0 0-2 2v14.4a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2V8z"/><path d="M14 2.8V8h5.4M15.6 12.6H8.4M15.6 16.4H8.4"/>',
+  quiz: '<circle cx="12" cy="12" r="9.2"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6.9c0 1.9-2.8 2.4-2.8 4"/><path d="M12 17.4h.01"/>',
+  cal: '<rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M8 2.6v3.6M16 2.6v3.6M3 10h18"/>',
+  star: '<path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+  bars: '<path d="M3.6 20.4h16.8"/><path d="M7 20.4v-5.2M12 20.4V9.6M17 20.4v-8"/>',
+  sliders: '<path d="M4 20.5v-6M4 10.5v-7M12 20.5v-8.5M12 8V3.5M20 20.5v-4.5M20 12V3.5"/><path d="M2 14.5h4M10 8h4M18 12h4"/>',
+  key: '<circle cx="8" cy="15.5" r="3.6"/><path d="M10.6 12.9 20 3.5M17 6.5l2.4 2.4M14.2 9.3l2.4 2.4"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  moon: '<path d="M20.5 13.4A8.6 8.6 0 1 1 10.6 3.5a6.7 6.7 0 0 0 9.9 9.9z"/>',
+  clock: '<circle cx="12" cy="12" r="9.2"/><path d="M12 7v5.4l3.6 2"/>',
+  plus: '<path d="M12 5.2v13.6M5.2 12h13.6"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6.5 9.2 17.3 4 12.1"/>',
+  info: '<circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.4M12 7.8h.01"/>',
+  target: '<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r=".8"/>',
+  book: '<path d="M4.2 19.2A2.6 2.6 0 0 1 6.8 16.6H20"/><path d="M6.8 2.6H20v19H6.8A2.6 2.6 0 0 1 4.2 19V5.2a2.6 2.6 0 0 1 2.6-2.6z"/>',
+  user: '<circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20.4a7.2 7.2 0 0 1 14.4 0"/>',
+  cloud: '<path d="M17.6 18.4H7.4a4.4 4.4 0 0 1-.5-8.8 5.8 5.8 0 0 1 11.1 1.5 3.7 3.7 0 0 1-.4 7.3z"/><path d="M12 15.6V9.4M9.6 11.8 12 9.4l2.4 2.4"/>',
+  trash: '<path d="M4.4 7.2h15.2M9.6 7.2V5a1.4 1.4 0 0 1 1.4-1.4h2a1.4 1.4 0 0 1 1.4 1.4v2.2M6.6 7.2l.9 11.6a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5l.9-11.6"/>',
+  ext: '<path d="M14 4.4h5.6V10M19.6 4.4 11 13"/><path d="M18.4 14v4.6a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 18.6V7.8A1.8 1.8 0 0 1 5.8 6H10"/>'
+};
+function uiIco(n, cls) { return '<svg class="' + (cls || 'ico') + '" viewBox="0 0 24 24" aria-hidden="true">' + (UI_ICONS[n] || '') + '</svg>'; }
+function cardHead(icon, title, sub, end) {
+  return '<div class="chead"><span class="chip-i">' + uiIco(icon) + '</span><div class="ct"><b>' + esc(title) + '</b><span>' + esc(sub || '') + '</span></div>' + (end ? '<div class="end">' + end + '</div>' : '') + '</div>';
+}
+function twoCol(mainEl, sideEl) {
+  const g = el('div', 'grid'), a = el('div', 'col main'), b = el('aside', 'col side');
+  [].concat(mainEl).forEach(x => { if (x) a.append(x); });
+  [].concat(sideEl).forEach(x => { if (x) b.append(x); });
+  g.append(a, b); return g;
+}
+const HEAD_ICON = { 'محوّل النسبة للتقدير': 'sliders', 'مستكشف المتطلبات السابقة': 'book', 'حاسبة GPA': 'bars', 'ملاحظاتي': 'doc', 'محاضراتي': 'doc', 'الحساب': 'user', 'مستواك': 'bars', 'الخطة': 'cal', 'تقدمك': 'check', 'البيانات': 'info', 'عن وردة': 'book', 'المظهر': 'gear', 'المفتاح': 'key' };
+function upgradeHeads(root) {
+  $$('.card > h3', root || document).forEach(h => {
+    const t = h.textContent.trim();
+    const key = Object.keys(HEAD_ICON).find(k => t.indexOf(k) === 0);
+    if (!key) return;
+    const w = document.createElement('div');
+    w.innerHTML = cardHead(HEAD_ICON[key], t, '');
+    h.replaceWith(w.firstChild);
+  });
+}
+
+/* ---------- الشات: العمود الجانبي ---------- */
+function renderChatCtx() {
+  const box = $('#chatCtx'); if (!box) return; box.innerHTML = '';
+  const l = S.active && lectureById(S.active);
+  if (!l) return;
+  box.innerHTML = '<span class="ctx">' + uiIco('book', 'ico sm') + '<span>' + esc(l.name) + '</span>' +
+    '<button class="x" type="button" aria-label="شيل المحاضرة">' + uiIco('x', 'ico sm') + '</button></span>';
+  const b = box.querySelector('button');
+  if (b) b.onclick = () => { setActive(null); };
+}
+function renderChatSide() {
+  const side = $('#chatSide'); if (!side) return; side.innerHTML = '';
+  side.append(pomoCard());
+  const today = el('div', 'card');
+  today.innerHTML = cardHead('cal', 'خطة النهاردة', 'من خطة المذاكرة');
+  let line = '';
+  if (S.plan) { const r = buildPlan(S.plan); if (!r.error) { const row = r.rows.find(x => x.date === ymd(new Date())); line = row ? row.text : 'مفيش حاجة في الخطة النهاردة'; } }
+  today.insertAdjacentHTML('beforeend', S.plan && line ? '<div class="note">' + esc(line) + '</div>' : '<div class="muted" style="font-size:12px">لسه مفيش خطة. اعمل خطة من تاريخ الامتحان.</div>');
+  const b1 = el('button', 'btn full', 'افتح خطة المذاكرة'); b1.style.marginTop = '10px'; b1.onclick = () => go('plan');
+  today.append(b1); side.append(today);
+  const mis = el('div', 'card');
+  mis.innerHTML = cardHead('star', 'أخطائي', 'أسئلة محفوظة من اختباراتك') +
+    '<div class="statrow"><b>' + S.wrongs.length + '</b><span>سؤال محفوظ</span></div>';
+  const b2 = el('button', 'btn full', 'راجع الأخطاء'); b2.style.marginTop = '12px'; b2.onclick = () => go('hard');
+  mis.append(b2); side.append(mis);
+}
+
+/* ---------- محاضراتي ---------- */
+function renderLec() {
+  const box = $('#lecBox'); if (!box) return; box.innerHTML = '';
+  const main = el('div', 'col main'), side = el('div', 'col side');
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('doc', 'محاضراتي', S.lectures.length ? S.lectures.length + ' محاضرة محفوظة على جهازك' : 'لسه مفيش محاضرات');
+  const list = el('div'); list.id = 'lecList'; c.append(list); main.append(c);
+  const drop = el('div', 'card');
+  drop.innerHTML = '<div class="drop"><div class="di">' + uiIco('cloud') + '</div><b>ارفع محاضرة</b><span>PDF أو صورة أو TXT — تقدر ترفع كذا ملف مع بعض، من غير حد يومي.</span></div>';
+  const up = el('button', 'btn full', 'اختار ملف'); up.style.marginTop = '11px'; up.onclick = () => $('#fileIn').click();
+  drop.append(up); main.append(drop);
+  const info = el('div', 'card');
+  info.innerHTML = cardHead('book', 'إيه اللي بيحصل بعد الرفع', 'وردة بتشتغل على الملف نفسه') +
+    '<div class="krow"><span>بتتقري وتتلخص</span><span class="end">✓</span></div>' +
+    '<div class="krow"><span>الشات بيجاوب منها</span><span class="end">✓</span></div>' +
+    '<div class="krow"><span>اختبار من أسئلتها</span><span class="end">✓</span></div>' +
+    '<div class="krow"><span>ملفات كتير مع بعض، من غير حد يومي</span><span class="end">✓</span></div>';
+  side.append(info);
+  const act = el('div', 'card');
+  act.innerHTML = cardHead('check', 'المحاضرة النشطة', 'الشات بيرد من المحاضرة دي');
+  const al = S.active && lectureById(S.active);
+  act.insertAdjacentHTML('beforeend', al ? '<div class="note">' + esc(al.name) + '</div>' : '<div class="muted" style="font-size:12px">مفيش محاضرة نشطة. اختار واحدة من القائمة.</div>');
+  if (al) { const b = el('button', 'btn full', 'شيلها من الشات'); b.style.marginTop = '10px'; b.onclick = () => { setActive(null); renderLec(); }; act.append(b); }
+  side.append(act);
+  box.append(twoCol(main, side));
+  renderLectures();
+}
+
+/* ---------- أسئلة الصعبة ---------- */
+function dueLabel(w) {
+  const left = w.due - Date.now();
+  if (left <= 0) return 'جاهزة النهاردة';
+  const d = Math.ceil(left / DAY);
+  return d === 1 ? 'بترجع بكرة' : 'بترجع بعد ' + d + ' يوم';
+}
+function renderHard() {
+  const box = $('#hardBox'); if (!box) return; box.innerHTML = '';
+  const due = S.wrongs.filter(w => w.due <= Date.now());
+  const often = S.wrongs.filter(w => w.count > 1).length;
+  const main = el('div', 'col main'), side = el('div', 'col side');
+  const t = el('div', 'tiles t3');
+  [['محفوظة', S.wrongs.length, ''], ['جاهزة للمراجعة', due.length, 'pink'], ['غلطت فيها أكتر من مرة', often, '']]
+    .forEach(([lab, n, cls]) => { const d = el('div', 'tile ' + cls); d.innerHTML = '<b>' + n + '</b><span>' + lab + '</span>'; t.append(d); });
+  main.append(t);
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('star', 'أسئلة محفوظة', 'بترجعلك حسب جدول المراجعة');
+  if (!S.wrongs.length) c.append(el('div', 'muted', 'لسه مفيش. أي سؤال هتغلط فيه بيتحفظ هنا وبيرجعلك بعد يومين.'));
+  S.wrongs.slice(0, 8).forEach(w => {
+    const d = el('div', 'item');
+    d.innerHTML = '<div class="t"><div style="font-size:13.2px;font-weight:600;line-height:1.6">' + inline(String(w.q || '').slice(0, 120), []) + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+      (w.lecture ? '<span class="tag">' + esc(w.lecture) + '</span>' : '') +
+      '<span class="tag">' + (w.count > 1 ? 'غلطت ' + w.count + ' مرات' : 'مرة') + '</span></div></div>' +
+      '<div class="end"><span class="tag">' + esc(dueLabel(w)) + '</span></div>';
+    c.append(d);
+  });
+  if (S.wrongs.length) {
+    const r = el('div', 'row-btns'); r.style.marginTop = '13px';
+    const b1 = el('button', 'btn p', due.length ? 'راجع الجاهز دلوقتي (' + due.length + ')' : 'راجع كل الأسئلة الغلط');
+    b1.onclick = () => startReview(due.length ? due : S.wrongs.slice());
+    const b2 = el('button', 'btn', 'مسح كل الأسئلة');
+    b2.onclick = () => { if (confirm('تمسح كل الأسئلة الغلط؟')) { S.wrongs = []; save('wrongs'); renderHard(); renderChatSide(); } };
+    r.append(b1, b2); c.append(r);
+  }
+  main.append(c);
+  const cf = el('div', 'card');
+  cf.innerHTML = cardHead('quiz', 'الحاجات اللي مفهمتهاش', S.confused.length ? S.confused.length + ' رد محفوظ من الشات' : 'مفيش حاجة محفوظة');
+  if (!S.confused.length) cf.append(el('div', 'muted', 'أي رد في الشات تدوس عليه «مفهمتش» بيتحفظ هنا.'));
+  S.confused.slice(0, 4).forEach(x => {
+    const d = el('div', 'item');
+    d.innerHTML = '<span class="ic pink">' + uiIco('chat') + '</span><div class="t"><b>' + esc(String(x.text || '').slice(0, 70)) + '</b><span>من الشات · محفوظة</span></div>';
+    cf.append(d);
+  });
+  if (S.confused.length) { const bq = el('button', 'btn full', 'اختبرني في اللي مفهمتوش'); bq.style.marginTop = '12px'; bq.onclick = () => startConfusedQuiz(); cf.append(bq); }
+  side.append(cf);
+  const how = el('div', 'card');
+  how.innerHTML = cardHead('info', 'إزاي السؤال بيرجعلك', 'مراجعة متباعدة') +
+    '<div class="note">أي سؤال تغلط فيه بيرجعلك بعد يومين، وبعدها ٥، ١٠، ٢٠ يوم. لو جاوبت صح ٤ مرات بيتشال من القائمة لوحده.</div>';
+  side.append(how);
+  box.append(twoCol(main, side));
+}
+
+/* ---------- مذاكرتي ومستواي ---------- */
+function renderStats() {
+  const box = $('#statsBox'); if (!box) return; box.innerHTML = '';
+  const names = Object.keys(S.stats);
+  let A = 0, C = 0; names.forEach(k => { A += S.stats[k].a || 0; C += S.stats[k].c || 0; });
+  const pct = A ? Math.round(100 * C / A) : 0;
+  const main = el('div', 'col main'), side = el('div', 'col side');
+  const t = el('div', 'tiles t4');
+  [['محاضرات مرفوعة', S.lectures.length, ''], ['أسئلة اتحلت', A, ''], ['نسبة الصح', A ? pct + '%' : '—', 'pink'], ['أسئلة محفوظة', S.wrongs.length, '']]
+    .forEach(([lab, n, cls]) => { const d = el('div', 'tile ' + cls); d.innerHTML = '<b>' + n + '</b><span>' + lab + '</span>'; t.append(d); });
+  main.append(t);
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('bars', 'مستواك في كل محاضرة', 'نسبة الإجابات الصح');
+  if (!names.length) c.append(el('div', 'muted', 'بعد أول أسئلة هتشوف نسبة الصح لكل محاضرة.'));
+  names.forEach(n => {
+    const st = S.stats[n], p = Math.round(100 * st.c / st.a);
+    const d = el('div'); d.style.marginTop = '12px';
+    d.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12.6px"><span>' + esc(n) + '</span><b style="font-weight:600;direction:ltr">' + p + '% (' + st.c + '/' + st.a + ')</b></div><div class="bar"><i style="width:' + p + '%"></i></div>';
+    c.append(d);
+  });
+  main.append(c);
+  side.append(weakCard());
+  const pc = el('div', 'card');
+  pc.innerHTML = cardHead('check', 'تقدم الخطة', S.plan && S.plan.name ? esc(S.plan.name) : 'خطة المذاكرة');
+  let doneN = 0, totalN = 0;
+  if (S.plan) { const r = buildPlan(S.plan); if (!r.error) { totalN = r.rows.length; doneN = Object.keys(S.plan.done || {}).length; } }
+  pc.insertAdjacentHTML('beforeend', totalN
+    ? '<div class="statrow"><b>' + doneN + '</b><span>من ' + totalN + ' يوم</span></div><div class="bar"><i style="width:' + Math.round(100 * doneN / totalN) + '%"></i></div>'
+    : '<div class="muted" style="font-size:12px">لسه مفيش خطة معمولة.</div>');
+  const pb = el('button', 'btn full', 'افتح خطة المذاكرة'); pb.style.marginTop = '11px'; pb.onclick = () => go('plan');
+  pc.append(pb); side.append(pc);
+  box.append(twoCol(main, side));
+}
+
+/* ---------- الإعدادات ---------- */
+function renderSettings() {
+  const box = $('#settingsBox'); if (!box) return; box.innerHTML = '';
+  const main = el('div', 'col main'), side = el('div', 'col side');
+  const th = el('div', 'card');
+  th.innerHTML = cardHead('gear', 'المظهر', S.theme === 'dark' ? 'الوضع الحالي: ليلي' : 'الوضع الحالي: فاتح') +
+    '<div class="item"><span class="ic pink">' + uiIco('moon') + '</span><div class="t"><b>الوضع الليلي</b><span>مريح للعين بالليل</span></div>' +
+    '<div class="end"><button class="sw' + (S.theme === 'dark' ? ' on' : '') + '" type="button" aria-label="الوضع الليلي"><i></i></button></div></div>';
+  th.querySelector('.sw').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); renderSettings(); };
+  main.append(th);
+  const ac = el('div', 'card');
+  const mail = DEMO ? 'وضع تجريبي (من غير حساب)' : (session && session.user ? session.user.email : 'مش داخل بحساب');
+  ac.innerHTML = cardHead('user', 'الحساب', DEMO ? 'من غير سيرفر' : 'حسابك متصل') +
+    '<div class="item"><span class="ic pink">' + uiIco('user') + '</span><div class="t"><b dir="ltr" style="text-align:right">' + esc(mail) + '</b><span>طلبة هندسة · ليفل زيرو</span></div>' +
+    '<div class="end"><button class="btn" id="outBtn">تسجيل الخروج</button></div></div>';
+  const ob = ac.querySelector('#outBtn');
+  ob.onclick = async () => { if (sb) { await sb.auth.signOut(); } else toast('مفيش حساب في الوضع التجريبي'); };
+  if (DEMO) ob.hidden = true;
+  main.append(ac);
+  const kc = el('div', 'card');
+  const hasKey = !!LS.get('key', '');
+  kc.innerHTML = cardHead('key', 'المفتاح', 'بيتشغّل الشات والاختبار') +
+    '<div class="item"><span class="ic">' + uiIco('key') + '</span><div class="t"><b>' + (hasKey ? 'المفتاح محفوظ على جهازك ✓' : 'لسه مفيش مفتاح') + '</b><span>Gemini · مجاني</span></div>' +
+    '<div class="end"><button class="btn" id="keyGo">' + (hasKey ? 'تغيير المفتاح' : 'ضيف مفتاح') + '</button></div></div>';
+  kc.querySelector('#keyGo').onclick = () => go('key');
+  main.append(kc);
+  const data = el('div', 'card');
+  data.innerHTML = cardHead('info', 'البيانات على جهازك', 'مش على سيرفر') +
+    '<div class="krow"><span>محاضراتي</span><span class="end">' + S.lectures.length + '</span></div>' +
+    '<div class="krow"><span>ملاحظاتي</span><span class="end">' + S.notes.length + '</span></div>' +
+    '<div class="krow"><span>أسئلة محفوظة</span><span class="end">' + S.wrongs.length + '</span></div>' +
+    '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>';
+  side.append(data);
+  const about = el('div', 'card');
+  about.innerHTML = cardHead('book', 'عن وردة', 'جامعة حورس') +
+    '<div class="note">وردة مساعد مذاكرة لطلبة كلية الهندسة: بترد من لائحة حورس، وبتشتغل على محاضراتك، وبتختبرك قبل الامتحان.</div>';
+  side.append(about);
+  box.append(twoCol(main, side));
+}
+
+/* ---------- خطة: العمود الجانبي ---------- */
+function renderPlanSide() {
+  const prog = $('#planProg'); if (!prog) return; prog.innerHTML = '';
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('check', 'تقدمك', 'أيام خلصتها');
+  let doneN = 0, totalN = 0, dleft = 0, todayLine = '';
+  if (S.plan) {
+    const r = buildPlan(S.plan);
+    if (!r.error) {
+      totalN = r.rows.length; doneN = Object.keys(S.plan.done || {}).length;
+      const ex = parseDate(r.exam); if (ex) dleft = Math.max(0, Math.ceil((ex - new Date()) / DAY));
+      const row = r.rows.find(x => x.date === ymd(new Date()));
+      todayLine = row ? row.text : 'مفيش حاجة في الخطة النهاردة';
+    }
+  }
+  c.insertAdjacentHTML('beforeend', totalN
+    ? '<div class="statrow"><b>' + doneN + '</b><span>من ' + totalN + ' يوم</span></div><div class="bar"><i style="width:' + Math.round(100 * doneN / totalN) + '%"></i></div>' +
+      '<div class="muted" style="font-size:11.4px;margin-top:8px">فاضل ' + dleft + ' يوم على الامتحان</div>' +
+      '<div class="note" style="margin-top:10px">النهاردة: ' + esc(todayLine) + '</div>'
+    : '<div class="muted" style="font-size:12px">اعمل الخطة الأول وهتشوف تقدمك هنا.</div>');
+  prog.append(c);
 }
 
 /* ---------- التنقل والثيم ---------- */
 function go(v, anchor) {
   $$('.view').forEach(x => x.hidden = x.id !== 'v-' + v); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === 'quiz' && !quiz) renderQuizHome(); if (v === 'plan') renderPlan(); if (v === 'tools') { renderTools(); } if (v === 'key') renderKey();
+  if (v === 'chat') { renderChatSide(); scrollDown(); }
+  if (v === 'lec') renderLec();
+  if (v === 'quiz' && !quiz) renderQuizHome();
+  if (v === 'plan') renderPlan();
+  if (v === 'hard') renderHard();
+  if (v === 'stats') renderStats();
+  if (v === 'tools') renderTools();
+  if (v === 'key') renderKey();
+  if (v === 'settings') renderSettings();
   if (anchor) { const t = $('#t-' + anchor); if (t) setTimeout(() => t.scrollIntoView({ block: 'start' }), 30); }
-  if (v === 'chat') scrollDown();
 }
 function applyTheme() { document.body.classList.toggle('dark', S.theme === 'dark'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = '#2b1f4d'; }
-function renderAll() { renderChat(); renderPending(); renderTodayPlan(); renderQuizHome(); }
+function renderAll() { renderChat(); renderPending(); renderTodayPlan(); renderChatSide(); renderQuizHome(); const on = $('#tabs button.on'); if (on) go(on.dataset.v); }
 
 /* ---------- الدخول (Supabase) ---------- */
 let authMode = 'in';
@@ -759,7 +1034,12 @@ function setAuthMode(m) {
   $('#aGo').textContent = m === 'up' ? 'إنشاء حساب' : m === 'reset' ? 'حفظ كلمة السر' : 'دخول'; $('#aToggle').textContent = m === 'up' ? 'عندي حساب' : 'معنديش حساب'; $('#aToggle').hidden = m === 'reset'; $('#aForgot').hidden = m === 'reset';
 }
 function authMsg(t, ok) { const m = $('#aMsg'); m.textContent = t; m.className = 'msg' + (ok ? ' ok' : ''); }
-function showApp() { $('#auth').hidden = true; $('#app').hidden = false; applyTheme(); renderAll(); }
+function showApp() {
+  $('#auth').hidden = true; $('#app').hidden = false; applyTheme();
+  const nm = session && session.user && session.user.user_metadata && session.user.user_metadata.full_name;
+  const h = $('#hello'); if (h) h.textContent = nm ? 'أهلاً يا ' + String(nm).trim().split(' ')[0] : 'أهلاً بيك في وردة';
+  renderAll();
+}
 function authErr(e) { const m = (e && e.message) || ''; if (/Invalid login/i.test(m)) return 'الإيميل أو كلمة السر غلط.'; if (/already registered/i.test(m)) return 'الإيميل ده مسجّل. جرّب تدخل.'; if (/Email not confirmed/i.test(m)) return 'أكّد الإيميل من الرسالة اللي وصلتك الأول.'; if (/rate limit|too many/i.test(m)) return 'محاولات كتير. استنى شوية.'; if (/password/i.test(m)) return 'كلمة السر ضعيفة. 8 حروف على الأقل.'; return 'حصل خطأ. جرّب تاني.'; }
 function setupAuth() {
   sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -784,6 +1064,14 @@ function init() {
   $('#daily').textContent = '«' + QUOTES[dayOfYear(new Date()) % QUOTES.length] + '»';
   renderQuick(); setupMic();
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+  const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
+  bind('#settingsBtn', () => go('settings'));
+  bind('#keyBtn', () => go('key'));
+  bind('#historyBtn', () => showHistory());
+  bind('#uploadBtn', () => $('#fileIn').click());
+  bind('#startBtn', () => { go('chat'); $('#chatIn').focus(); });
+  bind('#bannerX', () => { $('#banner').hidden = true; LS.set('bannerOff', 1); });
+  if (LS.get('bannerOff', 0)) $('#banner').hidden = true;
   $('#themeBtn').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); };
   const input = $('#chatIn'); const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
   input.oninput = grow; input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chatForm').requestSubmit(); } };
