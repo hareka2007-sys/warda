@@ -72,7 +72,7 @@ TASKS = {
                 "كل خطوة لها سؤال فهم واحد (check) بـ3 اختيارات. حطي equation لما يكون في معادلة، وdiagram (قائمة قصيرة من 2 إلى 6 مربعات متتابعة) لما يفيد الشرح. "
                 "غطّي كل أفكار المحاضرة. key_terms من 4 إلى 10 مصطلحات. "
                 "لو المحاضرة بالإنجليزي: اكتبي في body كل خطوة الأول الشرح بالإنجليزي البسيط، وبعده سطر جديد يبدأ بـ 'بالعربي:' وتحته الترجمة والشرح بالعربي المصري. نفس الحاجة في summary (إنجليزي ثم عربي). وسؤال الفهم check (q والاختيارات وwhy) بالإنجليزي، وفي why زودي جملة عربي قصيرة."),
-    "reexplain": "الطالب مفهمش خطوة. أعيدي شرحها بالطريقة المطلوبة في choice: example = مثال تاني مختلف، simpler = أبسط بكتير بتشبيه من الحياة، english = بالإنجليزي البسيط مع الترجمة، diagram = رسم توضيحي في diagram.",
+    "reexplain": "الطالب عايز نفس الشرح بشكل تاني حسب choice: example = مثال تاني مختلف وقريب من حياته، simpler = أبسط بكتير بتشبيه من الحياة، english = بالإنجليزي البسيط مع الترجمة، diagram = رسم توضيحي في diagram، detailed = شرح أوسع بنفس المستوى بالتفاصيل اللي ناقصة وأمثلة إضافية، steps = نفس الشرح مقسّم خطوات مرقمة بالترتيب وحط الخطوات في diagram كمان.",
     "quiz": "اعملي اختبار اختيار من متعدد من المحاضرة بعدد الأسئلة المطلوب، كل سؤال 4 اختيارات وإجابة واحدة صح وشرح قصير. أسئلة متنوعة السهولة ومن كل أجزاء المحاضرة. اكتبي الأسئلة والاختيارات بنفس لغة المحاضرة (لو المحاضرة بالإنجليزي تبقى الأسئلة والاختيارات بالإنجليزي)، والشرح explanation بنفس اللغة وبعده جملة عربي قصيرة.",
 }
 
@@ -298,7 +298,7 @@ def build_request(data):
         contents = [{"role": "user", "parts": parts}]
     elif mode == "reexplain":
         step = data.get("step") if isinstance(data.get("step"), dict) else {}
-        choice = data.get("choice") if data.get("choice") in ("example", "simpler", "english", "diagram") else "simpler"
+        choice = data.get("choice") if data.get("choice") in ("example", "simpler", "english", "diagram", "detailed", "steps") else "simpler"
         parts.append({"text": "الخطوة اللي الطالب مفهمهاش: %s\n%s\nchoice=%s" % (clean_text(step.get("title"), 150), clean_text(step.get("body"), 2500), choice)})
         contents = [{"role": "user", "parts": parts}]
     else:
