@@ -232,3 +232,4 @@ body.dark #v-chat::before{opacity:.10}
 .opt:not(:disabled):hover{border-color:#f5b3cd;background:#fff7fa}
 .opt.ok .optm{background:var(--ok,#2bb673);border-color:var(--ok,#2bb673);color:#fff}
 .opt.no .optm{background:var(--no,#e5486b);border-color:var(--no,#e5486b);color:#fff}
+.opt .optt .en,.opt .optt .enl{background:none;border:0;padding:0;font-size:inherit;color:inherit;font-weight:600}
