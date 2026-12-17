@@ -69,7 +69,7 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ 
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-const LATIN = /([A-Za-z0-9][A-Za-z0-9]*(?:[ \-\/'.^_+=()][A-Za-z0-9]+)*)/;
+const LATIN = /(\(?[A-Za-z0-9][A-Za-z0-9]*(?:[ \-\/'.^_+=()][A-Za-z0-9]+)*[)\]?!]*)/;
 function inline(raw, maths) {
   // 1) حماية المعادلات 2) تلوين الكلمات الإنجليزي 3) bold وcode
   let t = String(raw || '');
@@ -97,8 +97,11 @@ function md(text) {
       close();
       const head = cells(ln), rows = []; let j = li + 2;
       while (j < lines.length && isRow(lines[j])) { rows.push(cells(lines[j])); j++; }
-      out += '<div class="tblwrap"><table class="tbl md-tbl' + (head.length <= 3 ? ' fit' : '') + '"><thead><tr>' + head.map(c => '<th>' + inline(c, maths) + '</th>').join('') +
-        '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => '<td>' + inline(r[k] || '', maths) + '</td>').join('') + '</tr>').join('') +
+      const nb = x => String(x).replace(/\(([^)]*)\)/g, (m, i) => '(' + i.replace(/ /g, '\u00A0') + ')').replace(/\{([^}]*)\}/g, (m, i) => '{' + i.replace(/ /g, '\u00A0') + '}');
+      const cell = (c, t) => { const tx = nb(c || ''); const latinOnly = /[A-Za-z]/.test(tx) && !/[\u0600-\u06FF]/.test(tx);
+        return '<' + t + (latinOnly ? ' dir="ltr"' : '') + '>' + inline(tx, maths) + '</' + t + '>'; };
+      out += '<div class="tblwrap"><table class="tbl md-tbl' + (head.length <= 3 ? ' fit' : '') + '"><thead><tr>' + head.map(c => cell(c, 'th')).join('') +
+        '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => cell(r[k], 'td')).join('') + '</tr>').join('') +
         '</tbody></table></div>';
       li = j - 1; continue;
     }
@@ -114,7 +117,7 @@ function md(text) {
     else if ((m = ln.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; } out += '<li>' + inline(m[1], maths) + '</li>'; }
     else if ((m = ln.match(/^\s*#{1,4}\s+(.*)/))) { close(); out += '<h4>' + inline(m[1], maths) + '</h4>'; }
     else if (!ln.trim()) { close(); }
-    else { close(); out += '<div>' + inline(ln, maths) + '</div>'; }
+    else { close(); out += '<div dir="auto">' + inline(ln, maths) + '</div>'; }
   }
   close(); return out;
 }

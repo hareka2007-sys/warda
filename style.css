@@ -205,3 +205,6 @@ body.dark #v-chat::before{opacity:.10}
 #chatLog .msg-u{color:var(--ink,#2b1f4d)}
 .msg-b .md-tbl.fit{width:100%;table-layout:fixed}
 .msg-b .md-tbl.fit th,.msg-b .md-tbl.fit td{min-width:0}
+/* اتجاه النص الإنجليزي جوه العربي: عزل + بلوكات باتجاه تلقائي + خلايا كود مش بتتكسر */
+.msg-b .md-tbl.fit{table-layout:auto}
+#chatLog .msg-b .en{white-space:nowrap;overflow-wrap:normal;word-break:normal}
