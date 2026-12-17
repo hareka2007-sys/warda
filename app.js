@@ -1146,7 +1146,7 @@ function renderHome() {
   const sub = el('p');
   if (t.name && t.weakCount) sub.textContent = arCount(t.weakCount, ['سؤال من نقاط ضعفك', 'سؤالين من نقاط ضعفك', 'أسئلة من نقاط ضعفك', 'سؤال من نقاط ضعفك']) + ' في المحاضرة دي';
   else if (t.name) sub.textContent = 'اختبار سريع من المحاضرة، وبعدها نقطة ضعفك هتبان لوحدها';
-  else sub.textContent = 'ارفع أول محاضرة PDF أو صور سلايدات، ووردة هتجهزلك مذاكرة عليها';
+  else sub.textContent = 'ارفع أول محاضرة عندك (PDF أو سلايدات)، ووردة هتجهزلك منها مذاكرة كاملة.';
   hero.append(sub);
   const row = el('div', 'hrow');
   const b1 = el('button', 'hbtn', t.name ? 'ابدأ المذاكرة' : 'ارفع محاضرة'); b1.type = 'button';
