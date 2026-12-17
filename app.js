@@ -954,49 +954,45 @@ function renderStats() {
   box.append(twoCol(main, side));
 }
 
-/* ---------- إعدادات المذاكرة (بانل) ---------- */
+/* ---------- إعدادات المذاكرة (تاب) ---------- */
 const STYLE_NAMES = { fun: 'ودود ومرح 😄', calm: 'ودود وهادئ 😌', formal: 'رسمي وأكاديمي 🎓' };
 function syncStudyPanel() {
-  const o = $('#msOv'); if (!o) return;
-  $$('#ms .ms-opt', o).forEach(b => { const on = b.dataset.style === S.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
-  const sp = $('#msSpiritual'), dk = $('#msDark');
+  const root = $('#v-settings'); if (!root) return;
+  $$('.ms-opt', root).forEach(b => { const on = b.dataset.style === S.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+  const sp = $('#msSpiritual', root), dk = $('#msDark', root);
   if (sp) { sp.classList.toggle('on', !!S.spiritual); sp.setAttribute('aria-checked', S.spiritual ? 'true' : 'false'); }
   if (dk) { dk.classList.toggle('on', S.theme === 'dark'); dk.setAttribute('aria-checked', S.theme === 'dark' ? 'true' : 'false'); }
 }
-function openStudySettings() {
-  const o = $('#msOv'); if (!o) return;
-  syncStudyPanel(); o.hidden = false;
-  const box = $('#ms', o); if (box) box.focus({ preventScroll: true });
-}
-function closeStudySettings() { const o = $('#msOv'); if (o) o.hidden = true; }
 function bindStudyPanel() {
-  const o = $('#msOv'); if (!o) return;
-  $$('#ms .ms-opt', o).forEach(b => { b.onclick = () => { S.style = b.dataset.style; save('style'); syncStudyPanel(); }; });
-  const sp = $('#msSpiritual'); if (sp) sp.onclick = () => { S.spiritual = S.spiritual ? 0 : 1; save('spiritual'); syncStudyPanel(); };
-  const dk = $('#msDark'); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); syncStudyPanel(); };
-  const kb = $('#msKey'); if (kb) kb.onclick = () => { closeStudySettings(); go('key'); };
-  const x = $('#msX'); if (x) x.onclick = closeStudySettings;
-  const sv = $('#msSave'); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme'); closeStudySettings(); toast('اتحفظ ✓'); };
-  o.onclick = e => { if (e.target === o) closeStudySettings(); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !o.hidden) closeStudySettings(); });
+  const root = $('#v-settings'); if (!root) return;
+  $$('.ms-opt', root).forEach(b => { b.onclick = () => { S.style = b.dataset.style; save('style'); syncStudyPanel(); }; });
+  const sp = $('#msSpiritual', root); if (sp) sp.onclick = () => { S.spiritual = S.spiritual ? 0 : 1; save('spiritual'); syncStudyPanel(); };
+  const dk = $('#msDark', root); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); syncStudyPanel(); };
+  const kb = $('#msKey', root); if (kb) kb.onclick = () => go('key');
+  const sv = $('#msSave', root); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme'); go('chat'); toast('اتحفظ ✓'); };
 }
 
-/* ---------- الإعدادات ---------- */
+/* ---------- إعدادات التطبيق (من زرار الترس فوق) ---------- */
+function openAppSettings() {
+  const o = $('#asOv'); if (!o) return;
+  renderSettings(); o.hidden = false;
+  const box = $('#as', o); if (box) box.focus({ preventScroll: true });
+}
+function closeAppSettings() { const o = $('#asOv'); if (o) o.hidden = true; }
+function bindAppSettings() {
+  const o = $('#asOv'); if (!o) return;
+  const x = $('#asX', o); if (x) x.onclick = closeAppSettings;
+  o.onclick = e => { if (e.target === o) closeAppSettings(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !o.hidden) closeAppSettings(); });
+}
 function renderSettings() {
-  const box = $('#settingsBox'); if (!box) return; box.innerHTML = '';
-  const main = el('div', 'col main'), side = el('div', 'col side');
-  const ss = el('div', 'card');
-  ss.innerHTML = cardHead('gear', 'إعدادات المذاكرة', 'أسلوب الشرح: ' + (STYLE_NAMES[S.style] || STYLE_NAMES.fun)) +
-    '<div class="note">أسلوب الشرح واللمسات الإيمانية والوضع الداكن والمفتاح، كله في مكان واحد.</div>';
-  const sob = el('button', 'btn full', 'افتح إعدادات المذاكرة'); sob.style.marginTop = '11px'; sob.onclick = openStudySettings;
-  ss.append(sob);
-  main.append(ss);
+  const box = $('#asBox'); if (!box) return; box.innerHTML = '';
   const th = el('div', 'card');
   th.innerHTML = cardHead('gear', 'المظهر', S.theme === 'dark' ? 'الوضع الحالي: ليلي' : 'الوضع الحالي: فاتح') +
     '<div class="item"><span class="ic pink">' + uiIco('moon') + '</span><div class="t"><b>الوضع الليلي</b><span>مريح للعين بالليل</span></div>' +
     '<div class="end"><button class="sw' + (S.theme === 'dark' ? ' on' : '') + '" type="button" aria-label="الوضع الليلي"><i></i></button></div></div>';
-  th.querySelector('.sw').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); renderSettings(); };
-  main.append(th);
+  th.querySelector('.sw').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); renderSettings(); syncStudyPanel(); };
+  box.append(th);
   const ac = el('div', 'card');
   const mail = DEMO ? 'وضع تجريبي (من غير حساب)' : (session && session.user ? session.user.email : 'مش داخل بحساب');
   ac.innerHTML = cardHead('user', 'الحساب', DEMO ? 'من غير سيرفر' : 'حسابك متصل') +
@@ -1005,26 +1001,25 @@ function renderSettings() {
   const ob = ac.querySelector('#outBtn');
   ob.onclick = async () => { if (sb) { await sb.auth.signOut(); } else toast('مفيش حساب في الوضع التجريبي'); };
   if (DEMO) ob.hidden = true;
-  main.append(ac);
+  box.append(ac);
   const kc = el('div', 'card');
   const hasKey = !!LS.get('key', '');
   kc.innerHTML = cardHead('key', 'المفتاح', 'بيتشغّل الشات والاختبار') +
     '<div class="item"><span class="ic">' + uiIco('key') + '</span><div class="t"><b>' + (hasKey ? 'المفتاح محفوظ على جهازك ✓' : 'لسه مفيش مفتاح') + '</b><span>Gemini · مجاني</span></div>' +
     '<div class="end"><button class="btn" id="keyGo">' + (hasKey ? 'تغيير المفتاح' : 'ضيف مفتاح') + '</button></div></div>';
-  kc.querySelector('#keyGo').onclick = () => go('key');
-  main.append(kc);
+  kc.querySelector('#keyGo').onclick = () => { closeAppSettings(); go('key'); };
+  box.append(kc);
   const data = el('div', 'card');
   data.innerHTML = cardHead('info', 'البيانات على جهازك', 'مش على سيرفر') +
     '<div class="krow"><span>محاضراتي</span><span class="end">' + S.lectures.length + '</span></div>' +
     '<div class="krow"><span>ملاحظاتي</span><span class="end">' + S.notes.length + '</span></div>' +
     '<div class="krow"><span>أسئلة محفوظة</span><span class="end">' + S.wrongs.length + '</span></div>' +
     '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>';
-  side.append(data);
+  box.append(data);
   const about = el('div', 'card');
   about.innerHTML = cardHead('book', 'عن وردة', 'جامعة حورس') +
     '<div class="note">وردة مساعد مذاكرة لطلبة كلية الهندسة: بترد من لائحة حورس، وبتشتغل على محاضراتك، وبتختبرك قبل الامتحان.</div>';
-  side.append(about);
-  box.append(twoCol(main, side));
+  box.append(about);
 }
 
 /* ---------- خطة: العمود الجانبي ---------- */
@@ -1061,7 +1056,7 @@ function go(v, anchor) {
   if (v === 'stats') renderStats();
   if (v === 'tools') renderTools();
   if (v === 'key') renderKey();
-  if (v === 'settings') renderSettings();
+  if (v === 'settings') syncStudyPanel();
   if (anchor) { const t = $('#t-' + anchor); if (t) setTimeout(() => t.scrollIntoView({ block: 'start' }), 30); }
 }
 function applyTheme() { document.body.classList.toggle('dark', S.theme === 'dark'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = '#2b1f4d'; }
@@ -1106,8 +1101,8 @@ function init() {
   renderQuick(); setupMic();
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
-  bind('#settingsBtn', () => openStudySettings());
-  bindStudyPanel();
+  bind('#settingsBtn', () => openAppSettings());
+  bindStudyPanel(); bindAppSettings();
   bind('#keyBtn', () => go('key'));
   bind('#historyBtn', () => showHistory());
   bind('#uploadBtn', () => $('#fileIn').click());
@@ -1124,6 +1119,6 @@ function init() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (DEMO) console.info('وردة: وضع تجريبي. ضيف بيانات Supabase في config.js.');
 }
-window.__warda = { buildPlan, md, gradeOf, S, go, openStudySettings, closeStudySettings }; // للاختبار
+window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings }; // للاختبار
 init();
 })();
