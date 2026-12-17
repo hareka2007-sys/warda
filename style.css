@@ -225,3 +225,10 @@ body.dark #v-chat::before{opacity:.10}
 .step .eq{margin:2px 0;padding:2px 6px}
 .step .eq .katex-display{margin:0}
 .step .eq .katex-display>.katex{margin:0}
+/* خيارات الاختبار: شكل اختيار واضح */
+.opt{display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:start;padding:11px 13px;min-height:48px}
+.opt .optm{flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line,#ecd7f5);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--muted,#7a6a9d);background:var(--card,#fff);line-height:1}
+.opt .optt{min-width:0;flex:1 1 auto;text-align:start;overflow-wrap:break-word;word-break:normal}
+.opt:not(:disabled):hover{border-color:#f5b3cd;background:#fff7fa}
+.opt.ok .optm{background:var(--ok,#2bb673);border-color:var(--ok,#2bb673);color:#fff}
+.opt.no .optm{background:var(--no,#e5486b);border-color:var(--no,#e5486b);color:#fff}
