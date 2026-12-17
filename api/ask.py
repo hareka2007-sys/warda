@@ -73,7 +73,7 @@ TASKS = {
                 "غطّي كل أفكار المحاضرة. key_terms من 4 إلى 10 مصطلحات. "
                 "لو المحاضرة بالإنجليزي: اكتبي في body كل خطوة الأول الشرح بالإنجليزي البسيط، وبعده سطر جديد يبدأ بـ 'بالعربي:' وتحته الترجمة والشرح بالعربي المصري. نفس الحاجة في summary (إنجليزي ثم عربي). وسؤال الفهم check (q والاختيارات وwhy) بالإنجليزي، وفي why زودي جملة عربي قصيرة."),
     "reexplain": "الطالب عايز نفس الشرح بشكل تاني حسب choice: example = مثال تاني مختلف وقريب من حياته، simpler = أبسط بكتير بتشبيه من الحياة، english = بالإنجليزي البسيط مع الترجمة، diagram = رسم توضيحي في diagram، detailed = شرح أوسع بنفس المستوى بالتفاصيل اللي ناقصة وأمثلة إضافية، steps = نفس الشرح مقسّم خطوات مرقمة بالترتيب وحط الخطوات في diagram كمان.",
-    "quiz": "اعملي اختبار اختيار من متعدد من المحاضرة بعدد الأسئلة المطلوب، كل سؤال 4 اختيارات وإجابة واحدة صح وشرح قصير. أسئلة متنوعة السهولة ومن كل أجزاء المحاضرة. اكتبي الأسئلة والاختيارات بنفس لغة المحاضرة (لو المحاضرة بالإنجليزي تبقى الأسئلة والاختيارات بالإنجليزي)، والشرح explanation بنفس اللغة وبعده جملة عربي قصيرة.",
+    "quiz": "اعملي اختبار اختيار من متعدد من المحاضرة بعدد الأسئلة المطلوب، كل سؤال 4 اختيارات مختلفة ومش متكررة وإجابة واحدة صح وشرح قصير. الـ answer لازم يكون رقم الاختيار الصح من 0 (0 = أول اختيار، 1 = تاني اختيار، وهكذا). أسئلة متنوعة السهولة ومن كل أجزاء المحاضرة. اكتبي الأسئلة والاختيارات بنفس لغة المحاضرة (لو المحاضرة بالإنجليزي تبقى الأسئلة والاختيارات بالإنجليزي)، والشرح explanation بنفس اللغة وبعده جملة عربي قصيرة.",
 }
 
 
@@ -168,16 +168,63 @@ def fix_explain(d):
     return {"title": clean_text(d.get("title"), 150), "summary": clean_text(d.get("summary"), 1500), "key_terms": terms, "steps": steps}
 
 
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def _ans_index(ans, opts):
+    """رقم الاختيار الصح: يقبل رقم أو نص رقم أو حرف أو نص الاختيار نفسه.
+    بيرجع None لو مش قادرين نتأكد، وأحسن من إننا نحط علامة صح على اختيار غلط."""
+    n = len(opts)
+    if isinstance(ans, bool):
+        return None
+    if isinstance(ans, int):
+        if 0 <= ans < n:
+            return ans
+        if 1 <= ans <= n:
+            return ans - 1
+        return None
+    s = clean_text(ans, 200).strip()
+    if not s:
+        return None
+    t = s.translate(_AR_DIGITS)
+    if t.isdigit():
+        i = int(t)
+        if 0 <= i < n:
+            return i
+        if 1 <= i <= n:
+            return i - 1
+        return None
+    up = t.strip().upper().strip(" .:)-")
+    if len(up) == 1 and up in "ABCD":
+        i = "ABCD".index(up)
+        return i if i < n else None
+    if len(s) == 1 and s in "أبجد":
+        i = "أبجد".index(s)
+        return i if i < n else None
+    for i, o in enumerate(opts):
+        if o.strip() == s:
+            return i
+    for i, o in enumerate(opts):
+        if s in o or o in s:
+            return i
+    return None
+
+
 def fix_quiz(d):
     qs = []
     for q in (d.get("questions") or [])[:15]:
         if not isinstance(q, dict):
             continue
         opts = str_list(q.get("options"), 4)
-        ans = q.get("answer")
-        if len(opts) >= 2 and q.get("q"):
-            qs.append({"q": clean_text(q.get("q"), 500), "options": opts, "answer": ans if isinstance(ans, int) and 0 <= ans < len(opts) else 0,
-                       "explanation": clean_text(q.get("explanation"), 600)})
+        if len(opts) < 2 or not q.get("q"):
+            continue
+        if len(set(o.strip() for o in opts)) != len(opts):
+            continue  # اختيارات مكررة: الإجابة الصح تبقى ملتبسة
+        idx = _ans_index(q.get("answer"), opts)
+        if idx is None:
+            continue  # مفيش إجابة صح محددة: منعرضش سؤال بعلامة صح غلط
+        qs.append({"q": clean_text(q.get("q"), 500), "options": opts, "answer": idx,
+                   "explanation": clean_text(q.get("explanation"), 600)})
     return {"questions": qs}
 
 
