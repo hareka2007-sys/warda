@@ -875,7 +875,7 @@ function renderPlan() {
   draw(); sumLine();
   b.onclick = () => {
     const subs = draft.map(s => ({ id: s.id, name: (s.name || '').trim(), exam: s.exam || '', lectures: Math.max(1, Math.min(60, +s.lectures || 1)) }));
-    S.plan = { subjects: subs, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {} };
+    S.plan = { subjects: subs, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {}, tdone: (S.plan && S.plan.tdone) || {} };
     save('plan'); showPlan(out); renderTodayPlan(); renderPlanSide(); renderChatSide();
   };
   c.append(b); main.append(c, out);
@@ -1705,14 +1705,14 @@ function tkTomorrowCard() {
 function tkCatsCard() {
   const t = new Date(), days = [];
   for (let i = 6; i >= 0; i--) days.push(ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - i)));
-  const rows = TASK_CATS.map(cc => ({ n: cc.n, v: (S.tasks || []).filter(x => x.cat === cc.k && days.indexOf(x.date) >= 0).length }));
+  const rows = TASK_CATS.map(cc => ({ n: cc.n, c: cc.c, v: (S.tasks || []).filter(x => x.cat === cc.k && days.indexOf(x.date) >= 0).length }));
   const max = Math.max(1, Math.max.apply(null, rows.map(r => r.v)));
   const c = el('div', 'card');
   c.innerHTML = cardHead('bars', 'تصنيفاتك', 'مهام الأسبوع ده');
   rows.forEach(r => {
     const w = el('div'); w.style.marginTop = '10px';
     w.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px"><span>' + r.n + '</span><span class="muted">' + arNum(r.v) + '</span></div>'
-      + '<div class="bar" style="margin-top:0"><i style="width:' + Math.round(100 * r.v / max) + '%"></i></div>';
+      + '<div class="bar" style="margin-top:0"><i style="width:' + Math.round(100 * r.v / max) + '%;background:' + r.c + '"></i></div>';
     c.append(w);
   });
   return c;
