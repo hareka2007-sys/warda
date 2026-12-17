@@ -21,13 +21,14 @@ const S = {
   wrongs: LS.get('wrongs', []), notes: LS.get('notes', []), plan: LS.get('plan', null), stats: LS.get('stats', {}),
   gpaRows: LS.get('gpa', [{ name: 'Math 1', h: 3, g: 'A-' }, { name: 'Physics 1', h: 3, g: 'B+' }]),
   active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0),
-  style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1)
+  style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1),
+  tasks: LS.get('tasks', [])
 };
-const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual'];
+const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual', 'tasks'];
 let sb = null, session = null, pushTimer = null;
 function save(...keys) {
   keys.forEach(k => {
-    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual' };
+    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks' };
     let ok = LS.set(map[k], S[k]);
     if (!ok && k === 'sessions') { while (!ok && S.sessions.length > 1) { S.sessions.pop(); ok = LS.set('sessions', S.sessions); } }
     if (!ok && k === 'chat') { S.chat = S.chat.slice(-10); LS.set('chat', S.chat); }
@@ -58,7 +59,7 @@ async function pullData() {
     if (data && data.data && Array.isArray(data.data.confused)) { const m = new Map(); S.confused.concat(data.data.confused).forEach(r => { if (r && r.id && !m.has(r.id)) m.set(r.id, r); }); S.confused = Array.from(m.values()).sort((a, b) => b.ts - a.ts).slice(0, 30); LS.set('confused', S.confused); }
     if (data && data.data && new Date(data.updated_at).getTime() > S.updated) {
       SYNCED.forEach(k => { if (k !== 'sessions' && k !== 'confused' && data.data[k] !== undefined) S[k] = data.data[k]; });
-      save('wrongs', 'notes', 'plan', 'stats', 'gpaRows'); S.updated = new Date(data.updated_at).getTime(); LS.set('updated', S.updated);
+      save('wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'tasks'); S.updated = new Date(data.updated_at).getTime(); LS.set('updated', S.updated);
       renderAll();
     }
   } catch (e) { /* تجاهل */ }
@@ -1406,6 +1407,7 @@ function go(v, anchor) {
   if (v === 'lec') renderLec();
   if (v === 'quiz' && !quiz) renderQuizHome();
   if (v === 'plan') renderPlan();
+  if (v === 'tasks') renderTasks();
   if (v === 'hard') renderHard();
   if (v === 'stats') renderStats();
   if (v === 'tools') renderTools();
@@ -1415,6 +1417,322 @@ function go(v, anchor) {
 }
 function applyTheme() { document.body.classList.toggle('dark', S.theme === 'dark'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = '#2b1f4d'; }
 function renderAll() { renderChat(); renderPending(); renderTodayPlan(); renderChatSide(); renderQuizHome(); const on = $('#tabs button.on'); if (on) go(on.dataset.v); }
+
+/* ---------- تاب المهام ---------- */
+const TASK_CATS = [
+  { k: 'personal', n: 'شخصي', c: '#D9407F' },
+  { k: 'work', n: 'عمل', c: '#7B4FD6' },
+  { k: 'wish', n: 'رغبات', c: '#0F9D6B' }
+];
+const TK_WD = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];
+const TK_MON = ['ينا', 'فبر', 'مار', 'أبر', 'ماي', 'يون', 'يول', 'أغس', 'سبت', 'أكت', 'نوف', 'ديس'];
+let tkSub = 'list', tkFilter = 'all', tkDate = ymd(new Date()), tkMonth = null, tkCache = null;
+
+function catOf(k) { const f = TASK_CATS.filter(c => c.k === k)[0]; return f || TASK_CATS[0]; }
+function tkKey(it) { return it.id + '|' + it.text; }
+function tkBust() { tkCache = null; }
+function planMap() {
+  if (tkCache) return tkCache;
+  const out = {};
+  if (S.plan) {
+    const r = buildPlan(S.plan);
+    if (!r.error) (r.days || []).forEach(d => { if (!d.rest) out[d.date] = d.items || []; });
+  }
+  tkCache = out; return out;
+}
+function planDone(date, key) {
+  const p = S.plan || {};
+  if ((p.done || {})[date]) return true;
+  return !!(((p.tdone || {})[date] || {})[key]);
+}
+function setPlanTask(date, key, val) {
+  const p = S.plan; if (!p) return;
+  p.done = p.done || {}; p.tdone = p.tdone || {};
+  const items = planMap()[date] || [];
+  const cur = {};
+  items.forEach(it => { const k = tkKey(it); if (planDone(date, k)) cur[k] = 1; });
+  if (val) cur[key] = 1; else delete cur[key];
+  if (Object.keys(cur).length) p.tdone[date] = cur; else delete p.tdone[date];
+  if (items.length && items.every(it => cur[tkKey(it)])) p.done[date] = 1; else delete p.done[date];
+  tkBust(); save('plan');
+}
+function ownOn(date) { return (S.tasks || []).filter(t => t.date === date); }
+function dayList(date) {
+  const out = [];
+  (planMap()[date] || []).forEach(it => {
+    const k = tkKey(it);
+    out.push({ kind: 'plan', key: k, name: it.name, text: it.text, color: it.color, hours: it.hours, cat: 'plan', done: planDone(date, k) });
+  });
+  ownOn(date).forEach(t => out.push({ kind: 'own', key: t.id, id: t.id, text: t.text, cat: t.cat || 'personal', done: !!t.done }));
+  return out;
+}
+function dayStats(date) {
+  const l = dayList(date), done = l.filter(x => x.done).length;
+  return { total: l.length, done: done, pct: l.length ? Math.round(100 * done / l.length) : 0 };
+}
+function tkStreaks() {
+  const today = ymd(new Date());
+  let start = null;
+  Object.keys(planMap()).forEach(k => { if (!start || k < start) start = k; });
+  (S.tasks || []).forEach(t => { if (t.date && (!start || t.date < start)) start = t.date; });
+  if (!start) return { cur: 0, best: 0 };
+  const d0 = parseDate(start) || new Date();
+  let run = 0, best = 0;
+  for (let d = new Date(d0); ymd(d) <= today; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const k = ymd(d), s = dayStats(k);
+    if (!s.total) continue;
+    if (s.done) { run++; if (run > best) best = run; }
+    else if (k !== today) run = 0;
+  }
+  return { cur: run, best: Math.max(best, run) };
+}
+function tkAdd(text, cat, date) {
+  text = (text || '').trim(); if (!text) return false;
+  S.tasks = S.tasks || [];
+  S.tasks.push({ id: uid(), text: text.slice(0, 160), cat: cat || 'personal', date: date || ymd(new Date()), done: 0, doneAt: 0, created: Date.now() });
+  save('tasks'); return true;
+}
+function tkDel(id) { S.tasks = (S.tasks || []).filter(t => t.id !== id); save('tasks'); }
+function tkToggle(t, date) {
+  if (t.kind === 'plan') { setPlanTask(date, t.key, !t.done); return; }
+  const x = (S.tasks || []).filter(y => y.id === t.id)[0]; if (!x) return;
+  x.done = x.done ? 0 : 1; x.doneAt = x.done ? Date.now() : 0; save('tasks');
+}
+function tkSeg() {
+  const w = el('div', 'tk-seg');
+  [['list', 'مهام'], ['cal', 'تقويم'], ['me', 'حسابي']].forEach(p => {
+    const b = el('button', p[0] === tkSub ? 'on' : '', p[1]);
+    b.type = 'button';
+    b.onclick = () => { tkSub = p[0]; renderTasks(); };
+    w.append(b);
+  });
+  return w;
+}
+function tkWeek() {
+  const t = new Date(), today = ymd(t);
+  const start = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 1) % 7));
+  const w = el('div', 'tk-week');
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const k = ymd(d), s = dayStats(k);
+    const cell = el('div', (s.total && s.done === s.total ? 'on' : '') + (k === today ? ' today' : '') + (k === tkDate ? ' sel' : ''));
+    cell.innerHTML = '<b>' + TK_WD[i] + '</b><span>' + arNum(d.getDate()) + '</span>';
+    cell.onclick = () => { tkDate = k; renderTasks(); };
+    w.append(cell);
+  }
+  return w;
+}
+function tkStatsCard() {
+  const s = dayStats(tkDate), st = tkStreaks(), today = ymd(new Date());
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('check', 'التزامك', st.cur ? arCount(st.cur, ['يوم', 'يومين', 'أيام', 'يوم']) + ' ورا بعض' : 'لسه محتاج تبدأ سلسلة')
+    + '<div class="tk-stats">'
+    + '<div class="tk-stat"><b>' + arNum(s.done) + '/' + arNum(s.total) + '</b><span>' + (tkDate === today ? 'مهام النهارده' : 'مهام اليوم ده') + '</span></div>'
+    + '<div class="tk-stat"><b>' + arNum(s.pct) + '٪</b><span>نسبة الإنجاز</span></div>'
+    + '<div class="tk-stat"><b>' + arNum(st.best) + '</b><span>أطول سلسلة</span></div>'
+    + '</div>';
+  return c;
+}
+function tkRow(t, date) {
+  const r = el('div', 'tk-task' + (t.done ? ' done' : ''));
+  const cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.checked = !!t.done;
+  cb.setAttribute('aria-label', t.done ? 'شيل علامة الخلاص' : 'علّم إنها خلصت');
+  cb.onchange = () => { tkToggle(t, date); renderTasks(); };
+  r.append(cb);
+  if (t.kind === 'plan') { const d = el('span', 'tk-dot'); d.style.background = t.color || 'var(--pink)'; r.append(d); }
+  const tt = el('div', 'tt');
+  tt.innerHTML = t.kind === 'plan'
+    ? '<b>' + esc(t.name) + '</b> <span class="muted">' + esc(t.text) + '</span>'
+    : esc(t.text);
+  r.append(tt);
+  if (t.kind === 'plan') r.append(el('span', 'tag', arNum(t.hours) + ' س'));
+  else {
+    r.append(el('span', 'tag', catOf(t.cat).n));
+    const x = el('button', 'tk-x', '×');
+    x.type = 'button'; x.setAttribute('aria-label', 'امسح المهمة');
+    x.onclick = () => { tkDel(t.id); renderTasks(); };
+    r.append(x);
+  }
+  return r;
+}
+function tkAddRow() {
+  const w = el('div', 'tk-add');
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.maxLength = 160; inp.placeholder = 'اكتب مهمة جديدة…';
+  inp.setAttribute('aria-label', 'مهمة جديدة');
+  const sel = document.createElement('select');
+  sel.className = 'tk-cat'; sel.setAttribute('aria-label', 'نوع المهمة');
+  TASK_CATS.forEach(c => { const o = document.createElement('option'); o.value = c.k; o.textContent = c.n; sel.append(o); });
+  const b = el('button', 'tk-plus', '+');
+  b.type = 'button'; b.setAttribute('aria-label', 'ضيف المهمة');
+  const submit = () => {
+    if (!tkAdd(inp.value, sel.value, tkDate)) { toast('اكتب اسم المهمة الأول.'); inp.focus(); return; }
+    renderTasks();
+  };
+  b.onclick = submit;
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+  w.append(inp, sel, b);
+  return w;
+}
+function tkEmpty() {
+  const d = el('div', 'tk-empt');
+  d.innerHTML = '<div class="eic">' + uiIco('check') + '</div><b>مفيش مهام النهارده</b>'
+    + '<p class="muted">ضيف مهمة بنفسك، أو اعمل خطة مذاكرة ووردة تجهزلك مهام كل يوم لوحدها.</p>';
+  const b1 = el('button', 'btn p full', 'ضيف مهمة'); b1.type = 'button';
+  b1.onclick = () => { const i = $('.tk-add input'); if (i) i.focus(); };
+  const b2 = el('button', 'btn sec full', 'افتح خطة المذاكرة'); b2.type = 'button'; b2.style.marginTop = '8px';
+  b2.onclick = () => go('plan');
+  d.append(b1, b2);
+  return d;
+}
+function tkListCard() {
+  const all = dayList(tkDate), c = el('div', 'card');
+  const counts = { all: all.length, plan: all.filter(x => x.kind === 'plan').length };
+  TASK_CATS.forEach(cc => { counts[cc.k] = all.filter(x => x.kind === 'own' && x.cat === cc.k).length; });
+  const fl = el('div', 'tk-filters');
+  [['all', 'الكل'], ['plan', 'من الخطة']].concat(TASK_CATS.map(cc => [cc.k, cc.n])).forEach(p => {
+    const b = el('button', 'chip' + (tkFilter === p[0] ? ' p' : ''), p[1] + ' ' + arNum(counts[p[0]] || 0));
+    b.type = 'button';
+    b.onclick = () => { tkFilter = p[0]; renderTasks(); };
+    fl.append(b);
+  });
+  c.append(fl);
+  const list = tkFilter === 'all' ? all : all.filter(x => tkFilter === 'plan' ? x.kind === 'plan' : (x.kind === 'own' && x.cat === tkFilter));
+  const planRows = list.filter(x => x.kind === 'plan'), ownRows = list.filter(x => x.kind === 'own');
+  const body = el('div');
+  if (!list.length) body.append(tkEmpty());
+  else {
+    if (planRows.length) {
+      body.append(el('div', 'tk-lbl', uiIco('cal', 'ico sm') + ' من خطة المذاكرة'));
+      planRows.forEach(t => body.append(tkRow(t, tkDate)));
+    }
+    if (ownRows.length) {
+      body.append(el('div', 'tk-lbl', 'مهامك'));
+      ownRows.forEach(t => body.append(tkRow(t, tkDate)));
+    }
+  }
+  c.append(body, tkAddRow());
+  return c;
+}
+function tkCalView() {
+  const base = tkMonth ? parseDate(tkMonth) : new Date();
+  const y = base.getFullYear(), m = base.getMonth();
+  const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+  const off = (first.getDay() + 1) % 7, today = ymd(new Date());
+  let doneDays = 0, planDays = 0, cells = '';
+  TK_WD.forEach((d, i) => { cells += '<div class="hd" style="grid-column:' + (i + 1) + '">' + d + '</div>'; });
+  for (let d = 1; d <= days; d++) {
+    const k = ymd(new Date(y, m, d)), s = dayStats(k);
+    if (s.total) { planDays++; if (s.done === s.total) doneDays++; }
+    const col = ((off + d - 1) % 7) + 1;
+    const cls = 'tk-day' + (s.total && s.done === s.total ? ' done' : s.total ? ' plan' : '') + (k === today ? ' today' : '');
+    cells += '<div class="' + cls + '" style="grid-column:' + col + '" data-d="' + k + '">' + arNum(d) + (s.total && s.done < s.total ? '<i></i>' : '') + '</div>';
+  }
+  const c = el('div', 'card');
+  c.innerHTML = '<div class="tk-calhead"><div><b>' + esc(first.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' })) + '</b>'
+    + '<div class="muted" style="font-size:11px">' + arNum(planDays) + ' يوم فيه مهام · ' + arNum(doneDays) + ' أيام كاملة</div></div>'
+    + '<div class="tk-nav"><button type="button" data-m="-1" aria-label="الشهر اللي فات">›</button><button type="button" data-m="1" aria-label="الشهر الجاي">‹</button></div></div>'
+    + '<div class="tk-cal">' + cells + '</div>'
+    + '<div class="tk-mini"><span><i style="background:var(--pink)"></i> يوم خلّصته كله</span>'
+    + '<span><i style="background:var(--pink-50);border:1px solid var(--pink-line)"></i> فيه مهام من الخطة</span></div>';
+  $$('.tk-nav button', c).forEach(b => { b.onclick = () => { tkMonth = ymd(new Date(y, m + (+b.dataset.m), 1)); renderTasks(); }; });
+  $$('.tk-day[data-d]', c).forEach(b => { b.onclick = () => { tkDate = b.dataset.d; tkSub = 'list'; renderTasks(); }; });
+  return c;
+}
+function tkMeView() {
+  const wide = window.innerWidth >= 1280, W = wide ? 53 : 27;
+  const st = tkStreaks(), today = ymd(new Date());
+  let doneAll = 0, leftAll = 0;
+  Object.keys(planMap()).forEach(k => { const s = dayStats(k); doneAll += s.done; if (k >= today) leftAll += (s.total - s.done); });
+  (S.tasks || []).forEach(t => { if (t.done && !planMap()[t.date]) doneAll++; });
+  const nm = (session && session.user && session.user.user_metadata && session.user.user_metadata.full_name) || 'صاحبي';
+  const prof = el('div', 'card');
+  prof.innerHTML = '<div class="tk-prof"><div class="tk-av">' + esc(String(nm).trim().charAt(0) || 'و') + '</div><div><b>' + esc(nm) + '</b>'
+    + '<span>جامعة حورس · هندسة · ليفل زيرو</span></div></div>'
+    + '<div class="tk-stats" style="margin-top:14px">'
+    + '<div class="tk-stat"><b>' + arNum(doneAll) + '</b><span>مهمة خلصتها</span></div>'
+    + '<div class="tk-stat"><b>' + arNum(leftAll) + '</b><span>مهمة فاضلة</span></div>'
+    + '<div class="tk-stat"><b>' + arNum(st.cur) + '</b><span>سلسلة حالية</span></div>'
+    + '</div>';
+  const now = new Date();
+  let sat = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  while (sat.getDay() !== 6) sat = new Date(sat.getFullYear(), sat.getMonth(), sat.getDate() - 1);
+  const start = new Date(sat.getFullYear(), sat.getMonth(), sat.getDate() - (W - 1) * 7);
+  let cells = '', months = '', prevM = -1, prevCol = -9;
+  for (let w = 0; w < W; w++) {
+    const dd = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7);
+    const mm = dd.getMonth();
+    if (mm !== prevM) {
+      prevM = mm;
+      if ((w + 1) - prevCol >= 2) { prevCol = w + 1; months += '<span style="grid-column:' + (w + 1) + '">' + TK_MON[mm] + '</span>'; }
+    }
+    for (let r = 0; r < 7; r++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + r);
+      if (d > now) { cells += '<i class="na"></i>'; continue; }
+      const s = dayStats(ymd(d));
+      const lv = !s.done ? 0 : s.done < 2 ? 1 : s.done < 4 ? 2 : s.done < 7 ? 3 : 4;
+      cells += '<i class="' + (lv ? 'l' + lv : '') + '"></i>';
+    }
+  }
+  const heat = el('div', 'card');
+  heat.innerHTML = cardHead('bars', W >= 50 ? 'سنتك' : 'آخر ٦ شهور', 'كل مربع يوم · غامق أكتر يعني شغل أكتر')
+    + '<div class="tk-heat2"><div class="hm">'
+    + '<div class="hmonths" style="grid-template-columns:repeat(' + W + ',minmax(0,1fr))">' + months + '</div>'
+    + '<div class="hg" style="grid-template-columns:repeat(' + W + ',minmax(0,1fr))">' + cells + '</div></div>'
+    + '<div class="hl">' + TK_WD.map(d => '<span>' + d + '</span>').join('') + '</div></div>'
+    + '<div class="tk-legend"><span>أقل</span><i style="background:var(--line-2)"></i><i style="background:#4A2C3C"></i>'
+    + '<i style="background:#7E2B50"></i><i style="background:#B23467"></i><i style="background:#D9407F"></i><span>أكتر</span></div>';
+  return [prof, heat];
+}
+function tkTomorrowCard() {
+  const t = new Date(); const k = ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1));
+  const list = dayList(k).filter(x => !x.done).slice(0, 5);
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('cal', 'مهام بكرة', fmtDate(k));
+  if (!list.length) c.insertAdjacentHTML('beforeend', '<div class="muted" style="font-size:12px">مفيش حاجة متسجلة لبكرة.</div>');
+  list.forEach(x => {
+    const r = el('div', 'tk-task');
+    if (x.kind === 'plan') { const d = el('span', 'tk-dot'); d.style.background = x.color || 'var(--pink)'; r.append(d); }
+    const tt = el('div', 'tt');
+    tt.innerHTML = x.kind === 'plan' ? '<b>' + esc(x.name) + '</b> <span class="muted">' + esc(x.text) + '</span>' : esc(x.text);
+    r.append(tt);
+    if (x.kind === 'own') r.append(el('span', 'tag', catOf(x.cat).n));
+    c.append(r);
+  });
+  return c;
+}
+function tkCatsCard() {
+  const t = new Date(), days = [];
+  for (let i = 6; i >= 0; i--) days.push(ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - i)));
+  const rows = TASK_CATS.map(cc => ({ n: cc.n, v: (S.tasks || []).filter(x => x.cat === cc.k && days.indexOf(x.date) >= 0).length }));
+  const max = Math.max(1, Math.max.apply(null, rows.map(r => r.v)));
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('bars', 'تصنيفاتك', 'مهام الأسبوع ده');
+  rows.forEach(r => {
+    const w = el('div'); w.style.marginTop = '10px';
+    w.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px"><span>' + r.n + '</span><span class="muted">' + arNum(r.v) + '</span></div>'
+      + '<div class="bar" style="margin-top:0"><i style="width:' + Math.round(100 * r.v / max) + '%"></i></div>';
+    c.append(w);
+  });
+  return c;
+}
+function renderTasks() {
+  const box = $('#tasksBox'); if (!box) return;
+  box.innerHTML = ''; tkBust();
+  const main = [tkSeg()];
+  if (tkSub === 'list') {
+    const today = ymd(new Date());
+    const head = el('div', 'card');
+    head.innerHTML = cardHead('check', tkDate === today ? 'مهام النهارده' : 'مهام ' + fmtDate(tkDate),
+      tkDate === today ? 'من خطتك واللي تضيفه بنفسك' : 'اضغط على يوم تاني من الشريط فوق');
+    head.append(tkWeek());
+    main.push(head, tkStatsCard(), tkListCard());
+  } else if (tkSub === 'cal') main.push(tkCalView());
+  else main.push.apply(main, tkMeView());
+  const side = tkSub === 'me' ? [tkCatsCard()] : [tkTomorrowCard(), tkCatsCard()];
+  box.append(twoCol(main, side));
+}
 
 /* ---------- الدخول (Supabase) ---------- */
 let authMode = 'in';
