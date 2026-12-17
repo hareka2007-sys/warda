@@ -183,3 +183,25 @@ body.dark #v-chat::before{opacity:.10}
 #upStatus.ok .upst-in{border-color:#BFE8CF}
 #upStatus.err .upst-in{border-color:#F3C2C2}
 @media(max-width:520px){#upStatus{bottom:12px}#upStatus .upst-in{padding:10px 12px;gap:9px;flex-wrap:wrap}#upStatus .upst-a{flex:1 1 100%;justify-content:flex-end;margin-top:2px}#upStatus .upst-a button{padding:6px 10px}}
+
+/* ---------- قراءة الإجابة على الموبايل: لف طبيعي + جداول بتتزحلق ---------- */
+#chatLog .msg-b,#chatLog .msg-u{word-break:normal;overflow-wrap:break-word;min-width:0;max-width:100%}
+#chatLog .msg-b *,#chatLog .msg-u *{word-break:normal;overflow-wrap:break-word}
+#chatScroll{overflow-x:hidden}
+.msg-b .ans{min-width:0;max-width:100%}
+.msg-b .ans > div{overflow-wrap:break-word}
+.msg-b .tblwrap{overflow-x:auto;max-width:100%;margin-top:9px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;border:1px solid var(--line,#E6E8EF);border-radius:12px}
+.msg-b .md-tbl{border-collapse:collapse;width:max-content;min-width:100%;font-size:12.6px}
+.msg-b .md-tbl th,.msg-b .md-tbl td{min-width:7.5em;white-space:normal;word-break:normal;overflow-wrap:break-word;padding:7px 10px;text-align:start;border-bottom:1px solid var(--line-2,#EDEFF5)}
+.msg-b .md-tbl th{background:var(--pink-50,#FDF1F6);font-weight:700;white-space:nowrap}
+.msg-b .md-tbl tr:last-child td{border-bottom:0}
+.msg-b .md-tbl td{background:var(--card,#fff)}
+/* كود برمجي داخل الإجابة */
+#chatLog .msg-b .code{direction:ltr;text-align:left;background:#FBF3F7;border:1px solid var(--line,#E6E8EF);border-radius:12px;padding:10px 12px;overflow-x:auto;margin-top:9px;max-width:100%;-webkit-overflow-scrolling:touch}
+#chatLog .msg-b .code code{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.4px;line-height:1.8;white-space:pre;direction:ltr;word-break:normal;overflow-wrap:normal;text-align:left}
+.msg-b .tblwrap{scrollbar-width:thin;scrollbar-color:#D9407F #FDE9F1}
+@media(max-width:520px){.msg-b .md-tbl{font-size:12.2px}.msg-b .md-tbl th,.msg-b .md-tbl td{min-width:6em;padding:6px 8px}}
+/* رسائلي: لون نص واضح على الخلفية الوردية + جداول صغيرة تدخل في عرض الموبايل */
+#chatLog .msg-u{color:var(--ink,#2b1f4d)}
+.msg-b .md-tbl.fit{width:100%;table-layout:fixed}
+.msg-b .md-tbl.fit th,.msg-b .md-tbl.fit td{min-width:0}

@@ -88,7 +88,27 @@ function katexHtml(m) {
 function md(text) {
   const maths = []; const lines = String(text || '').replace(/\r/g, '').split('\n'); let out = '', list = null;
   const close = () => { if (list) { out += '</' + list + '>'; list = null; } };
-  for (const ln of lines) {
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(l);
+  const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => x.trim());
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li];
+    if (isRow(ln) && li + 1 < lines.length && isSep(lines[li + 1])) {
+      close();
+      const head = cells(ln), rows = []; let j = li + 2;
+      while (j < lines.length && isRow(lines[j])) { rows.push(cells(lines[j])); j++; }
+      out += '<div class="tblwrap"><table class="tbl md-tbl' + (head.length <= 3 ? ' fit' : '') + '"><thead><tr>' + head.map(c => '<th>' + inline(c, maths) + '</th>').join('') +
+        '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => '<td>' + inline(r[k] || '', maths) + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table></div>';
+      li = j - 1; continue;
+    }
+    if (/^\s*(```|~~~)/.test(ln)) {
+      close();
+      const fence = ln.trim().slice(0, 3); const body = []; let j = li + 1;
+      while (j < lines.length && !new RegExp('^\\s*' + fence).test(lines[j])) { body.push(lines[j]); j++; }
+      out += '<pre class="code" dir="ltr"><code>' + esc(body.join('\n')) + '</code></pre>';
+      li = j; continue;
+    }
     let m;
     if ((m = ln.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; } out += '<li>' + inline(m[1], maths) + '</li>'; }
     else if ((m = ln.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; } out += '<li>' + inline(m[1], maths) + '</li>'; }
@@ -289,7 +309,7 @@ function srcTag(s) { return s === 'hue' ? 'من بيانات حورس' : s === '
 function addUser(text) { const d = el('div', 'msg-u'); d.textContent = text; chatLog().append(d); scrollDown(); }
 function botBubble(m, idx) {
   const b = el('div', 'msg-b');
-  b.innerHTML = (m.pre ? '<b>' + esc(m.pre) + '</b>' : '') + md(m.text) + (m.eq ? eqHtml(m.eq) : '') + (m.flow && m.flow.length ? flowHtml(m.flow) : '');
+  b.innerHTML = '<div class="ans" dir="auto">' + (m.pre ? '<b>' + esc(m.pre) + '</b>' : '') + md(m.text) + (m.eq ? eqHtml(m.eq) : '') + (m.flow && m.flow.length ? flowHtml(m.flow) : '') + '</div>';
   const tg = srcTag(m.src); if (tg) b.append(el('span', 'tag', esc(tg)));
   const c = el('div', 'row-btns');
   const cp = el('button', 'chip', 'نسخ الرد'); cp.onclick = () => copyText(plain(md(m.text)));
@@ -419,7 +439,6 @@ function renderPending() {
   const p = $('#pending'); p.innerHTML = ''; p.hidden = true;
   pendingFiles.forEach((f, i) => { const x = el('span', 'pill', esc(f.name)); const b = el('button', null, '✕'); b.type = 'button'; b.setAttribute('aria-label', 'شيل الملف'); b.onclick = () => { pendingFiles.splice(i, 1); renderPending(); }; x.append(b); p.append(x); p.hidden = false; });
   renderChatCtx();
-  if (!pendingFiles.length && S.active && lectureById(S.active)) { const l = lectureById(S.active); const x = el('span', 'pill', '📖 ' + esc(l.name) + ' (الشات بيتكلم عنها)'); const b = el('button', null, '✕'); b.type = 'button'; b.setAttribute('aria-label', 'شيل المحاضرة'); b.onclick = () => { S.active = null; save('active'); renderPending(); }; x.append(b); p.append(x); p.hidden = false; }
 }
 function renderQuick() {
   const q = $('#quick'); q.innerHTML = '';
@@ -1226,6 +1245,7 @@ function renderHome() {
 function go(v, anchor) {
   $$('.view').forEach(x => x.hidden = x.id !== 'v-' + v); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'home') renderHome();
+  if (v === 'chat') { const w = $('#upStatus'); if (w && w.className === 'ok') upHide(); }
   if (v === 'chat') { renderChatSide(); scrollDown(); }
   if (v === 'lec') renderLec();
   if (v === 'quiz' && !quiz) renderQuizHome();
