@@ -233,3 +233,14 @@ body.dark #v-chat::before{opacity:.10}
 .opt.ok .optm{background:var(--ok,#2bb673);border-color:var(--ok,#2bb673);color:#fff}
 .opt.no .optm{background:var(--no,#e5486b);border-color:var(--no,#e5486b);color:#fff}
 .opt .optt .en,.opt .optt .enl{background:none;border:0;padding:0;font-size:inherit;color:inherit;font-weight:600}
+.subj{background:var(--soft);border:1px solid var(--line-2);border-radius:14px;padding:2px 12px 12px;margin-top:10px}
+.subj .srow{display:flex;align-items:center;gap:8px;margin-top:10px}
+.subj .srow input{flex:1;min-width:0;font-weight:600}
+.sx{flex:none;width:28px;height:28px;border-radius:9px;border:1px solid var(--line-2);background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.addsub{width:100%;height:38px;margin-top:10px;border:1px dashed var(--pink-line);background:var(--pink-50);color:var(--pink-d);border-radius:12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.sumline{margin-top:12px;font-size:11.8px;color:var(--muted)}
+.pday{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:5px 8px;align-items:center}
+.pday .pdh{grid-column:1/-1;display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:8px;align-items:center}
+.psd{width:8px;height:8px;border-radius:50%}
+.pday .tag{justify-self:end}
+.pday .pt{min-width:0}

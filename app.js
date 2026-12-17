@@ -146,24 +146,107 @@ function dayOfYear(d) { return Math.floor((d - new Date(d.getFullYear(), 0, 0)) 
 /* ---------- حساب الخطة ---------- */
 function parseDate(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
 function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function buildPlan(p, from) {
-  const exam = parseDate(p.exam); if (!exam) return { error: 'اختار تاريخ الامتحان.' };
-  const start = new Date((from || new Date()).getFullYear(), (from || new Date()).getMonth(), (from || new Date()).getDate());
-  const lectures = Math.max(1, Math.min(60, +p.lectures || 0)), hours = Math.max(1, Math.min(10, +p.hours || 0));
-  const days = []; for (let d = new Date(start); d < exam; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) { if (+p.rest !== d.getDay() || p.rest === '' || p.rest == null || +p.rest < 0) days.push(new Date(d)); }
-  if (exam <= start) return { error: 'تاريخ الامتحان لازم يكون بعد النهارده.' };
-  const total = days.length; if (total < 1) return { error: 'مفيش أيام متاحة قبل الامتحان.' };
-  let review = total >= 14 ? 7 : total >= 6 ? 2 : total >= 3 ? 1 : 0;
-  if (total <= lectures && review) review = 0;
-  const studyN = total - review; const rows = [];
-  for (let i = 0; i < studyN; i++) {
-    const a = Math.floor(i * lectures / studyN), b = Math.floor((i + 1) * lectures / studyN) - 1;
-    const label = b < a ? 'تكملة + اختبار على الأسئلة الغلط' : a === b ? 'محاضرة ' + (a + 1) + ' + اختبار قصير' : 'محاضرات ' + (a + 1) + ' إلى ' + (b + 1) + ' + اختبار';
-    rows.push({ date: ymd(days[i]), text: label, type: 'study' });
+const SUBJ_COLORS = ['#D9407F', '#7B4FD6', '#0F9D6B', '#B4762B', '#2F6FB3'];
+const arNum = n => Number(n || 0).toLocaleString('ar-EG', { maximumFractionDigits: 1 });
+function planSubjects(p) {
+  if (p && Array.isArray(p.subjects) && p.subjects.length) return p.subjects.map((s, i) => ({
+    id: s.id || ('s' + i), name: (s.name || '').trim(), exam: s.exam || '',
+    lectures: Math.max(1, Math.min(60, +s.lectures || 1)), color: s.color || SUBJ_COLORS[i % SUBJ_COLORS.length]
+  }));
+  if (p && p.exam) return [{ id: 's0', name: (p.name || '').trim(), exam: p.exam, lectures: Math.max(1, Math.min(60, +p.lectures || 1)), color: SUBJ_COLORS[0] }];
+  return [];
+}
+function splitUnits(list, U) {
+  const n = list.length; if (!n) return [];
+  const u = new Array(n).fill(0);
+  if (n > U) { list.map((x, i) => i).sort((a, b) => (list[b].w - list[a].w) || (a - b)).slice(0, U).forEach(i => { u[i] = 1; }); return u; }
+  const w = list.map(x => Math.max(0, x.w));
+  const totW = w.reduce((a, b) => a + b, 0) || n;
+  let share = w.map(x => (x || 1) / totW * U);
+  const near = list.map((x, i) => i).filter(i => list[i].near);
+  const restW = idxs => w.reduce((a, x, k) => a + (idxs.indexOf(k) >= 0 ? 0 : x), 0);
+  if (near.length === 1) {
+    const i = near[0], half = Math.max(1, Math.floor(U / 2));
+    if (share[i] < half) { const rw = restW(near), rest = U - half; share = share.map((v, k) => k === i ? half : (rw ? w[k] / rw * rest : 0)); }
+  } else if (near.length > 1) {
+    const each = Math.max(1, Math.floor(U / near.length)), rw = restW(near), rest = U - each * near.length;
+    share = share.map((v, k) => near.indexOf(k) >= 0 ? each : (rw ? w[k] / rw * rest : 0));
   }
-  for (let j = 0; j < review; j++) rows.push({ date: ymd(days[studyN + j]), text: j === review - 1 ? 'امتحان تجريبي كامل + مراجعة الأسئلة الغلط' : 'مراجعة الملخصات والأسئلة الغلط', type: 'review' });
-  const perDay = lectures / Math.max(1, studyN);
-  return { rows, total, review, perDay, warn: hours / Math.max(perDay, 1) < 1 ? 'ساعات اليوم قليلة على عدد المحاضرات (أقل من ساعة للمحاضرة). زوّد الساعات أو قدّم البداية.' : '', exam: ymd(exam) };
+  share.forEach((v, i) => { u[i] = Math.max(1, Math.floor(v)); });
+  let sum = u.reduce((a, b) => a + b, 0);
+  while (sum < U) { let idx = 0, best = -1e9; share.forEach((v, i) => { const d = v - u[i]; if (d > best) { best = d; idx = i; } }); u[idx]++; sum++; }
+  while (sum > U) { let idx = -1, best = -1e9; u.forEach((x, i) => { if (x > 1) { const d = x - share[i]; if (d > best) { best = d; idx = i; } } }); if (idx < 0) break; u[idx]--; sum--; }
+  return u;
+}
+function buildPlan(p, from) {
+  const subs = planSubjects(p).map(s => Object.assign({}, s, { ex: parseDate(s.exam) })).filter(s => s.ex);
+  if (!subs.length) return { error: 'ضيف مادة واحدة على الأقل بتاريخ امتحان.' };
+  const now = from || new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const hours = Math.max(1, Math.min(10, +p.hours || 0));
+  const rest = p.rest;
+  const isRest = d => !(rest === '' || rest == null || +rest < 0) && +rest === d.getDay();
+  const lastEx = new Date(Math.max.apply(null, subs.map(s => +s.ex)));
+  if (lastEx <= start) return { error: 'كل الامتحانات اللي في الخطة عدّت. عدّل التاريخ أو ضيف مادة جديدة.' };
+  const all = [], work = [];
+  for (let d = new Date(start); d < lastEx; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const rr = isRest(d); all.push({ d: new Date(d), date: ymd(d), rest: rr });
+    if (!rr) work.push(new Date(d));
+  }
+  if (!work.length) return { error: 'مفيش أيام متاحة قبل الامتحان.' };
+  subs.forEach(s => {
+    const avail = work.filter(d => d < s.ex);
+    let rv = avail.length >= 14 ? 7 : avail.length >= 6 ? 2 : avail.length >= 3 ? 1 : 0;
+    if (avail.length <= s.lectures && rv) rv = 0;
+    s.review = rv;
+    s.study = avail.slice(0, Math.max(0, avail.length - rv));
+    s.reviewDays = avail.slice(Math.max(0, avail.length - rv));
+    s.lecAt = {};
+    const L = s.lectures, n = s.study.length;
+    const byDay = {};
+    for (let k = 0; k < L; k++) { const i = Math.min(n - 1, Math.floor(k * n / L)); (byDay[i] = byDay[i] || []).push(k); }
+    for (let i = 0; i < n; i++) { const ks = byDay[i] || []; s.lecAt[ymd(s.study[i])] = { ks: ks, n: ks.length }; }
+    s.left = L; s.done = 0;
+  });
+  const U = Math.round(hours * 2);
+  const rows = [], days = []; let maxActive = 0;
+  all.forEach(entry => {
+    const date = entry.date;
+    if (entry.rest) { days.push({ date: date, rest: true }); return; }
+    const active = [];
+    subs.forEach(s => {
+      if (!(entry.d < s.ex)) return;
+      const daysLeft = work.filter(d => d >= entry.d && d < s.ex).length;
+      const inReview = s.reviewDays.some(d => ymd(d) === date);
+      if (s.left <= 0 && !inReview) return;
+      active.push({ s: s, w: s.left > 0 ? s.left / Math.max(1, daysLeft) : 0.5, near: inReview });
+    });
+    if (!active.length) { days.push({ date: date, items: [], text: 'مفيش حاجة في الخطة النهاردة' }); return; }
+    maxActive = Math.max(maxActive, active.length);
+    const units = splitUnits(active.map(x => ({ w: x.w, near: x.near })), U);
+    const items = [];
+    active.forEach((x, i) => {
+      const u = units[i]; if (!u) return;
+      const s = x.s, lec = s.lecAt[date]; let text;
+      if (lec && lec.n > 0) {
+        text = lec.n === 1 ? 'محاضرة ' + arNum(lec.ks[0] + 1) : 'محاضرات ' + arNum(lec.ks[0] + 1) + ' إلى ' + arNum(lec.ks[lec.n - 1] + 1);
+        s.left = Math.max(0, s.left - lec.n);
+        s.done = Math.max(s.done, lec.ks[lec.n - 1] + 1);
+      } else if (x.near) { text = 'مراجعة الملخصات + الأسئلة الغلط'; }
+      else { text = s.done ? 'مراجعة المحاضرة ' + arNum(s.done) + ' + أسئلة غلط' : 'تكملة + أسئلة غلط'; }
+      items.push({ id: s.id, name: s.name || 'مادة', color: s.color, text: text, hours: u / 2 });
+    });
+    const text = items.map(i => i.name + ' ' + arNum(i.hours) + 'س').join(' · ');
+    rows.push({ date: date, items: items, text: text || 'مفيش حاجة في الخطة النهاردة', type: 'study' });
+    days.push({ date: date, items: items, text: text });
+  });
+  const review = Math.max.apply(null, subs.map(s => s.review));
+  const nearest = subs.slice().sort((a, b) => a.ex - b.ex)[0];
+  return {
+    rows: rows, days: days, total: rows.length, review: review, exam: ymd(nearest.ex),
+    nearest: nearest.name || 'مادة', subjects: subs.length,
+    warn: U < maxActive ? 'ساعات اليوم قليلة على عدد المواد (' + arNum(maxActive) + ' مواد). زوّد الساعات أو شيل مادة.' : ''
+  };
 }
 function fmtDate(s) { const d = parseDate(s); return d ? d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }) : s; }
 function renderTodayPlan() {
@@ -740,39 +823,102 @@ function runQuiz() {
 function renderPlan() {
   const box = $('#planBox'); if (!box) return; box.innerHTML = '';
   const main = el('div', 'col main'), side = el('div', 'col side');
-  const p = S.plan || { name: '', exam: '', lectures: 12, hours: 3, rest: '5' };
-  const c = el('div', 'card');
+  const p = S.plan || {};
+  const hours = Math.max(1, Math.min(10, +p.hours || 3));
+  const rest = p.rest == null ? '5' : String(p.rest);
+  let draft = planSubjects(p);
+  if (!draft.length) draft = [{ id: 's' + Date.now().toString(36), name: '', exam: '', lectures: 12 }];
   const restOpts = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
-    .map((d, i) => '<option value="' + i + '"' + (String(p.rest) === String(i) ? ' selected' : '') + '>' + d + '</option>').join('');
-  c.innerHTML = cardHead('cal', 'خطة المذاكرة', 'من تاريخ الامتحان لحد ما تخلص')
-    + '<label class="f">المادة</label><input id="pName" maxlength="40" placeholder="مثلًا Math 2" value="' + esc(p.name) + '">'
-    + '<div class="frow"><div><label class="f">تاريخ الامتحان</label><input id="pExam" type="date" value="' + esc(p.exam) + '"></div>'
-    + '<div><label class="f">عدد المحاضرات</label><input id="pLec" type="number" min="1" max="60" value="' + esc(p.lectures) + '"></div></div>'
-    + '<div class="frow"><div><label class="f">ساعات المذاكرة في اليوم</label><input id="pHrs" type="number" min="1" max="10" value="' + esc(p.hours) + '"></div>'
-    + '<div><label class="f">يوم الراحة الأسبوعي</label><select id="pRest"><option value="">من غير يوم راحة</option>' + restOpts + '</select></div></div>';
-  const b = el('button', 'btn p full', 'اعمل الخطة'); b.style.marginTop = '14px';
+    .map((d, i) => '<option value="' + i + '"' + (rest === String(i) ? ' selected' : '') + '>' + d + '</option>').join('');
+  const c = el('div', 'card');
+  c.innerHTML = cardHead('cal', 'خطة المذاكرة', 'حدّد موادك وامتحاناتها، ووردة توزّع اليوم بينهم')
+    + '<label class="f" style="margin-top:4px">المواد</label><div id="subjList"></div>'
+    + '<button class="addsub" id="addSubj" type="button">+ ضيف مادة تانية</button>'
+    + '<div class="frow"><div><label class="f">ساعات المذاكرة في اليوم</label><input id="pHrs" type="number" min="1" max="10" value="' + esc(hours) + '"></div>'
+    + '<div><label class="f">يوم الراحة الأسبوعي</label><select id="pRest"><option value="">من غير يوم راحة</option>' + restOpts + '</select></div></div>'
+    + '<div class="sumline" id="planSum"></div>';
+  const b = el('button', 'btn p full', 'اعمل الخطة'); b.style.marginTop = '12px';
   const out = el('div'); out.id = 'planOut';
+  const list = $('#subjList', c);
+  const nearestOf = () => { let best = null; draft.forEach(s => { const d = parseDate(s.exam); if (d && (!best || d < best.d)) best = { d: d, s: s }; }); return best ? best.s : null; };
+  const sumLine = () => {
+    const lecs = draft.reduce((a, s) => a + Math.max(0, +s.lectures || 0), 0);
+    const near = nearestOf(), dl = near ? Math.max(0, Math.ceil((parseDate(near.exam) - new Date()) / DAY)) : 0;
+    $('#planSum', c).textContent = arNum(draft.length) + ' ' + (draft.length === 1 ? 'مادة' : 'مواد') + ' · ' + arNum(lecs) + ' محاضرة · ' + arNum(hours) + ' ساعات في اليوم' + (near ? ' · أقرب امتحان بعد ' + arNum(dl) + ' يوم' : '');
+  };
+  const draw = () => {
+    list.innerHTML = ''; const nr = nearestOf();
+    draft.forEach((s, i) => {
+      const w = el('div', 'subj');
+      w.innerHTML = '<div class="srow"><input maxlength="40" placeholder="مثلًا Math 2" value="' + esc(s.name || '') + '" aria-label="اسم المادة">'
+        + (nr && nr === s ? '<span class="tag">الأقرب</span>' : '')
+        + '<button class="sx" type="button" aria-label="شيل المادة">×</button></div>'
+        + '<div class="frow"><div><label class="f">تاريخ الامتحان</label><input type="date" value="' + esc(s.exam || '') + '"></div>'
+        + '<div><label class="f">عدد المحاضرات</label><input type="number" min="1" max="60" value="' + esc(s.lectures) + '"></div></div>';
+      const ins = w.querySelectorAll('input');
+      const nm = ins[0], dt = ins[1], lc = ins[2];
+      nm.oninput = () => { s.name = nm.value; };
+      dt.onchange = () => { s.exam = dt.value; draw(); sumLine(); };
+      lc.oninput = () => { s.lectures = Math.max(1, Math.min(60, +lc.value || 1)); sumLine(); };
+      w.querySelector('.sx').onclick = () => { draft.splice(i, 1); draw(); sumLine(); };
+      list.append(w);
+    });
+    if (!draft.length) list.innerHTML = '<div class="muted" style="font-size:12px;margin-top:8px">مفيش مواد. ضيف مادة الأول.</div>';
+  };
+  $('#addSubj', c).onclick = () => {
+    draft.push({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: '', exam: '', lectures: 12 });
+    draw(); sumLine();
+  };
+  draw(); sumLine();
   b.onclick = () => {
-    S.plan = { name: $('#pName').value.trim(), exam: $('#pExam').value, lectures: +$('#pLec').value, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {} };
+    const subs = draft.map(s => ({ id: s.id, name: (s.name || '').trim(), exam: s.exam || '', lectures: Math.max(1, Math.min(60, +s.lectures || 1)) }));
+    S.plan = { subjects: subs, hours: +$('#pHrs').value, rest: $('#pRest').value, done: (S.plan && S.plan.done) || {} };
     save('plan'); showPlan(out); renderTodayPlan(); renderPlanSide(); renderChatSide();
   };
   c.append(b); main.append(c, out);
   side.append(pomoCard());
   const prog = el('div', 'card'); prog.id = 'planProg'; side.append(prog);
   box.append(twoCol(main, side));
-  if (S.plan) showPlan(out);
+  if (S.plan && planSubjects(S.plan).length) showPlan(out);
   renderPlanSide();
 }
 function showPlan(out) {
   out.innerHTML = ''; const r = buildPlan(S.plan);
   if (r.error) { out.append(el('div', 'card', '<div class="warn">' + esc(r.error) + '</div>')); return; }
   const c = el('div', 'card'); const done = S.plan.done || (S.plan.done = {});
-  c.innerHTML = '<h3>الخطة: ' + r.total + ' يوم' + (S.plan.name ? ' · ' + esc(S.plan.name) : '') + '</h3><div class="muted">امتحان ' + esc(fmtDate(r.exam)) + (r.review ? ' · آخر ' + r.review + ' أيام مراجعة وامتحان تجريبي' : '') + '</div>' + (r.warn ? '<div class="warn">' + esc(r.warn) + '</div>' : '');
-  const today = ymd(new Date()); let shown = 0, limit = 10; const list = el('div');
-  function draw() { list.innerHTML = ''; r.rows.slice(0, limit).forEach(x => { const row = el('div', 'row'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.style.width = 'auto'; cb.checked = !!done[x.date]; cb.setAttribute('aria-label', 'تم');
-    cb.onchange = () => { if (cb.checked) done[x.date] = 1; else delete done[x.date]; save('plan'); };
-    const t = el('div', null, '<b' + (x.date === today ? ' style="color:var(--rose)"' : '') + '>' + esc(fmtDate(x.date)) + (x.date === today ? ' (النهارده)' : '') + '</b><div class="muted">' + esc(x.text) + '</div>'); row.append(t, cb); list.append(row); });
-    if (limit < r.rows.length) { const m = el('button', 'btn sec', 'اعرض كل الأيام (' + r.rows.length + ')'); m.onclick = () => { limit = 999; draw(); }; list.append(m); } }
+  const nSubs = planSubjects(S.plan).length;
+  c.innerHTML = '<h3 style="margin:0 0 6px">الخطة: ' + arNum(r.total) + ' يوم · ' + arNum(nSubs) + ' ' + (nSubs === 1 ? 'مادة' : 'مواد') + '</h3>'
+    + '<div class="muted" style="font-size:11.8px;line-height:1.7">أقرب امتحان ' + esc(r.nearest) + ' · ' + esc(fmtDate(r.exam)) + (r.review ? ' · مراجعة حتى ' + arNum(r.review) + ' أيام قبل كل امتحان' : '') + '</div>'
+    + (r.warn ? '<div class="warn" style="margin-top:8px">' + esc(r.warn) + '</div>' : '');
+  const today = ymd(new Date()); let limit = 10; const list = el('div');
+  function draw() {
+    list.innerHTML = '';
+    r.days.slice(0, limit).forEach(x => {
+      const row = el('div', 'row'); row.style.alignItems = 'flex-start';
+      const box2 = el('div'); box2.style.cssText = 'flex:1;min-width:0';
+      if (x.rest) {
+        box2.innerHTML = '<div class="pday"><div class="pdh"><i></i><b>' + esc(fmtDate(x.date)) + '</b><span class="tag">راحة</span></div><i></i><span class="muted">مفيش مهام النهارده</span><span></span></div>';
+        row.append(box2);
+      } else {
+        const tot = (x.items || []).reduce((a, i) => a + i.hours, 0);
+        let h = '<div class="pday"><div class="pdh"><i></i><b' + (x.date === today ? ' style="color:var(--rose)"' : '') + '>' + esc(fmtDate(x.date)) + (x.date === today ? ' (النهارده)' : '') + '</b><span class="tag">' + arNum(tot) + ' س</span></div>';
+        (x.items || []).forEach(i => {
+          h += '<i class="psd" style="background:' + i.color + '"></i><span class="pt"><b>' + esc(i.name) + '</b> <span class="muted">' + esc(i.text) + '</span></span><span class="tag">' + arNum(i.hours) + ' س</span>';
+        });
+        if (!(x.items || []).length) h += '<i></i><span class="muted">مفيش حاجة في الخطة النهاردة</span><span></span>';
+        h += '</div>';
+        box2.innerHTML = h;
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.style.width = 'auto'; cb.checked = !!done[x.date]; cb.setAttribute('aria-label', 'تم');
+        cb.onchange = () => { if (cb.checked) done[x.date] = 1; else delete done[x.date]; save('plan'); };
+        row.append(box2, cb);
+      }
+      list.append(row);
+    });
+    if (limit < r.days.length) {
+      const m = el('button', 'btn sec', 'اعرض كل الأيام (' + arNum(r.days.length) + ')');
+      m.style.marginTop = '10px'; m.onclick = () => { limit = 999; draw(); }; list.append(m);
+    }
+  }
   draw(); c.append(list); out.append(c);
   renderPlanSide();
 }
@@ -1159,7 +1305,7 @@ function arCount(n, forms) { return n === 2 ? forms[1] : arN(n) + ' ' + arPlural
 function dayGap(from, to) { return Math.round((to - from) / 86400000); }
 function homeStats() {
   const plan = S.plan || {}, lecs = S.lectures || [];
-  const totalLec = +plan.lectures || 0, doneLec = lecs.length;
+  const totalLec = planSubjects(plan).reduce((a, x) => a + (+x.lectures || 0), 0) || +plan.lectures || 0, doneLec = lecs.length;
   const cover = totalLec ? Math.min(1, doneLec / totalLec) : (doneLec ? 1 : 0);
   let right = 0, all = 0;
   Object.keys(S.stats || {}).forEach(k => { const st = S.stats[k] || {}; right += +st.c || 0; all += +st.a || 0; });
