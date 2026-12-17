@@ -120,3 +120,40 @@ body.dark #v-chat::before{opacity:.10}
   .pdf-opts{list-style:none;padding:0 12px}.pdf-ok{color:#1c8a55;font-weight:700}
   .pdf-why{font-size:12px;color:#444;border-right:3px solid #ecd7f5;padding-right:8px}
 }
+
+/* أزرار جوه الإجابة: أبسط / بالتفصيل / مثال / خطوة بخطوة / اختبرني */
+.msg-b .ans-acts{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.msg-b .ans-acts .chip{font-weight:700}
+.qin{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.qin-q{font-weight:800;line-height:1.8}
+
+/* ---------- الرئيسية: لوحة اليوم ---------- */
+#homeBox{flex:1;min-height:0;overflow-y:auto;padding:2px 2px 16px}
+.home-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+#homeBox .card.home-hero{grid-column:1/-1;position:relative;overflow:hidden;border:0;color:#fff;background:linear-gradient(135deg,#EC6BA3 0%,#D9407F 58%,#C1326E 100%);box-shadow:0 14px 30px rgba(217,64,127,.28);padding:22px}
+#homeBox .card.home-hero:before,#homeBox .card.home-hero:after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none}
+#homeBox .card.home-hero:before{width:210px;height:210px;inset-inline-start:-70px;top:-90px}
+#homeBox .card.home-hero:after{width:160px;height:160px;inset-inline-end:-50px;bottom:-80px}
+#homeBox .card.home-hero h3{position:relative;margin:10px 0 6px;font-size:23px;line-height:1.45;color:#fff;font-weight:800;display:block}
+#homeBox .card.home-hero p{position:relative;margin:0;font-size:13.5px;color:rgba(255,255,255,.93)}
+#homeBox .hbadge{position:relative;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.38);color:#fff;font-size:11.6px;font-weight:800;border-radius:999px;padding:4px 11px}
+#homeBox .hrow{position:relative;display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}
+#homeBox .hbtn{font:inherit;font-weight:800;font-size:13.4px;border-radius:12px;padding:10px 18px;border:1.5px solid transparent;background:#fff;color:#C1326E;cursor:pointer}
+#homeBox .hbtn:hover{filter:brightness(.97)}
+#homeBox .hbtn.ghost{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.6)}
+#homeBox .hbtn.soft{background:var(--pink-soft,#FDE9F1);color:#C1326E;border-color:var(--pink-line,#F5C6DB);margin-top:12px}
+#homeBox .hmeta{position:relative;margin-top:12px;font-size:12px;color:rgba(255,255,255,.88)}
+#homeBox .hbig{font-size:44px;font-weight:900;color:#D9407F;line-height:1.1;margin-top:8px}
+#homeBox .hbar{height:9px;border-radius:99px;background:var(--line,#EEF0F6);overflow:hidden;margin:10px 0 12px}
+#homeBox .hbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#EC6BA3,#D9407F)}
+#homeBox .hform{font-size:12.4px;line-height:1.9;color:var(--muted,#6B7280)}
+#homeBox .hlnk{background:none;border:0;padding:6px 0 0;font:inherit;font-size:12.4px;font-weight:800;color:#D9407F;cursor:pointer;text-decoration:underline}
+#homeBox .hexp{font-size:12.2px;line-height:2;color:var(--muted,#6B7280);margin-top:8px;background:var(--soft,#FAF7F9);border-radius:12px;padding:10px 12px}
+#homeBox .hsoon{font-size:15px;font-weight:800;color:#C1326E;margin-top:10px;line-height:1.7}
+#homeBox .hweak-n{font-size:16px;font-weight:800;margin-top:10px;line-height:1.6}
+@media(max-width:1080px){.home-grid{grid-template-columns:minmax(0,1fr)}#homeBox .card.home-hero h3{font-size:19px}#homeBox .hbig{font-size:38px}}
+@media(min-width:1081px){
+  #homeBox .card.home-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:22px}
+  #homeBox .hbadge{justify-self:start}
+  #homeBox .hmeta{grid-column:2;grid-row:1/-1;align-self:center;margin:0;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.32);border-radius:16px;padding:16px 20px;font-size:13.5px;font-weight:800;text-align:center;line-height:1.8;max-width:190px}
+}

@@ -280,7 +280,8 @@ function showHistory(filter) {
 function srcTag(s) { return s === 'hue' ? 'من بيانات حورس' : s === 'lecture' ? 'من محاضرتك' : s === 'general' ? 'معلومة عامة، راجع مصدرك' : ''; }
 function addUser(text) { const d = el('div', 'msg-u'); d.textContent = text; chatLog().append(d); scrollDown(); }
 function botBubble(m, idx) {
-  const b = el('div', 'msg-b'); b.innerHTML = md(m.text);
+  const b = el('div', 'msg-b');
+  b.innerHTML = (m.pre ? '<b>' + esc(m.pre) + '</b>' : '') + md(m.text) + (m.eq ? eqHtml(m.eq) : '') + (m.flow && m.flow.length ? flowHtml(m.flow) : '');
   const tg = srcTag(m.src); if (tg) b.append(el('span', 'tag', esc(tg)));
   const c = el('div', 'row-btns');
   const cp = el('button', 'chip', 'نسخ الرد'); cp.onclick = () => copyText(plain(md(m.text)));
@@ -290,7 +291,53 @@ function botBubble(m, idx) {
   const nt = el('button', 'chip', 'حفظ في ملاحظاتي'); nt.onclick = () => { addNote(plain(md(m.text))); };
   const ns = el('button', 'chip p', 'مفهمتش'); ns.type = 'button';
   ns.onclick = () => { S.confused.unshift({ id: m.id || uid(), text: plain(md(m.text)).slice(0, 700), ts: Date.now() }); S.confused = S.confused.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i).slice(0, 30); save('confused'); askChat('مفهمتش الشرح اللي فات. اشرحلي نفس الكلام ده بشكل أبسط وبمثال: «' + plain(md(m.text)).slice(0, 400) + '»'); };
-  c.append(cp, ok, no, nt, ns); b.append(c); return b;
+  c.append(cp, ok, no, nt, ns);
+  if (m.quiz) {
+    const q = m.quiz, w = el('div', 'qin'), why = el('div', 'muted'); let done = false;
+    w.append(el('div', 'qin-q', md(q.q)));
+    (q.options || []).forEach((o, k) => {
+      const ob = el('button', 'opt'); ob.type = 'button'; ob.innerHTML = inline(o, []);
+      ob.onclick = () => { if (done) return; done = true;
+        $$('.opt', w).forEach((x, j) => { x.disabled = true; if (j === q.answer) x.classList.add('ok'); else if (j === k) x.classList.add('no'); });
+        if (k !== q.answer) { addWrong({ q: q.q, options: q.options, answer: q.answer, explanation: q.explanation, lecture: q.lecture }); why.innerHTML = 'مش بالظبط. ' + md(q.explanation || '') + '<span class="tag">اتحفظت في أسئلتي الغلط</span>'; }
+        else why.innerHTML = 'برافو ✓ ' + md(q.explanation || '');
+        if (q.lecture) bumpStat(q.lecture, k === q.answer); };
+      w.append(ob);
+    });
+    w.append(why); b.append(w);
+  }
+  const ans = el('div', 'row-btns ans-acts');
+  [['simpler', 'أبسط'], ['detailed', 'بالتفصيل'], ['example', 'مثال'], ['steps', 'خطوة بخطوة'], ['quiz', 'اختبرني']].forEach(([k, t]) => {
+    const ab = el('button', 'chip', t); ab.type = 'button';
+    ab.onclick = () => answerAction(k, t, plain(md(m.text)), ab);
+    ans.append(ab);
+  });
+  if (m.quiz) b.append(c); else b.append(c, ans);
+  return b;
+}
+async function answerAction(k, label, text, btn) {
+  if (busy) return; busy = true; setBusy(true); if (btn) btn.disabled = true;
+  const t = typing(); const lec = lectureById(S.active);
+  try {
+    if (k === 'quiz') {
+      const r = await api({ mode: 'quiz', count: 1, lecture_text: text.slice(0, 12000), lecture_name: lec ? lec.name : 'الشرح اللي فات' });
+      const q = (r.questions && r.questions[0]) || null;
+      if (!q) throw new Error('معرفتش أعملك سؤال دلوقتي. جرّب تاني.');
+      t.remove();
+      const m = { role: 'b', text: 'سؤال على اللي فوق 👇', quiz: Object.assign({}, q, { lecture: lec ? lec.name : '' }) };
+      pushChat(m); chatLog().append(botBubble(m)); scrollDown();
+    } else {
+      const r = await api(Object.assign({ mode: 'reexplain', choice: k, step: { title: label, body: text.slice(0, 2500) } }, lectureContext(lec ? lec.id : null)));
+      t.remove();
+      const m = { role: 'b', text: r.body || '', pre: label, eq: r.equation || '', flow: r.diagram || [] };
+      pushChat(m); chatLog().append(botBubble(m)); scrollDown();
+    }
+  } catch (e) {
+    t.remove();
+    const msg = (e && e.message) || 'حصلت مشكلة. جرّب تاني.';
+    pushChat({ role: 'b', text: msg, err: 1 }); chatLog().append(el('div', 'msg-b err', esc(msg))); scrollDown();
+  }
+  busy = false; setBusy(false); if (btn) btn.disabled = false;
 }
 function renderChat() {
   const log = chatLog(); log.innerHTML = '';
@@ -1047,8 +1094,106 @@ function renderPlanSide() {
 }
 
 /* ---------- التنقل والثيم ---------- */
+/* ---------- الرئيسية: لوحة اليوم ---------- */
+const arN = n => Number(n || 0).toLocaleString('ar-EG', { maximumFractionDigits: 0 });
+function arCount(n, forms) { return n === 2 ? forms[1] : arN(n) + ' ' + arPlural(n, forms); }
+function dayGap(from, to) { return Math.round((to - from) / 86400000); }
+function homeStats() {
+  const plan = S.plan || {}, lecs = S.lectures || [];
+  const totalLec = +plan.lectures || 0, doneLec = lecs.length;
+  const cover = totalLec ? Math.min(1, doneLec / totalLec) : (doneLec ? 1 : 0);
+  let right = 0, all = 0;
+  Object.keys(S.stats || {}).forEach(k => { const st = S.stats[k] || {}; right += +st.c || 0; all += +st.a || 0; });
+  const acc = all ? right / all : null;
+  const days = Object.keys(plan.done || {});
+  let stick = 0;
+  if (days.length) {
+    const first = Math.min.apply(null, days.map(d => +new Date(d + 'T00:00:00')));
+    const span = Math.max(1, dayGap(first, Date.now()) + 1);
+    stick = Math.min(1, days.length / span);
+  }
+  const ready = all ? Math.round(cover * 40 + acc * 40 + stick * 20) : null;
+  let left = null;
+  if (plan.exam) { const g = dayGap(Date.now(), +new Date(plan.exam + 'T00:00:00')); if (g >= 0) left = g; }
+  return { plan, lecs, totalLec, doneLec, cover, acc, all, right, stick, ready, left };
+}
+function homeWeak() {
+  const st = S.stats || {}; let best = null;
+  Object.keys(st).forEach(k => {
+    const s = st[k] || {}, a = +s.a || 0, c = +s.c || 0;
+    if (a >= 3) { const p = c / a; if (!best || p < best.p) best = { name: k, p: p, a: a, c: c }; }
+  });
+  if (best) { best.wrong = (S.wrongs || []).filter(x => x.lecture === best.name).length; return best; }
+  if ((S.wrongs || []).length) { const w = S.wrongs[0]; return { name: w.lecture || 'أسئلة غلط', p: null, a: 0, c: 0, wrong: S.wrongs.length }; }
+  return null;
+}
+function homeTask() {
+  const d = homeStats();
+  const lec = lectureById(S.active) || d.lecs[0] || null;
+  const name = lec ? lec.name : '';
+  const pool = name ? (S.wrongs || []).filter(w => w.lecture === name) : (S.wrongs || []);
+  return { lec, name, pool, weakCount: Math.min(20, pool.length) };
+}
+function renderHome() {
+  const box = $('#homeBox'); if (!box) return; box.innerHTML = '';
+  const d = homeStats(), t = homeTask(), w = homeWeak();
+  const wrap = el('div', 'home-grid');
+
+  const hero = el('div', 'card home-hero');
+  hero.append(el('span', 'hbadge', 'مهمتك النهارده'));
+  const h3 = el('h3'); h3.textContent = t.name || (d.plan.name || 'ابدأ بمحاضرة'); hero.append(h3);
+  const sub = el('p');
+  if (t.name && t.weakCount) sub.textContent = arCount(t.weakCount, ['سؤال من نقاط ضعفك', 'سؤالين من نقاط ضعفك', 'أسئلة من نقاط ضعفك', 'سؤال من نقاط ضعفك']) + ' في المحاضرة دي';
+  else if (t.name) sub.textContent = 'اختبار سريع من المحاضرة، وبعدها نقطة ضعفك هتبان لوحدها';
+  else sub.textContent = 'ارفع أول محاضرة PDF أو صور سلايدات، ووردة هتجهزلك مذاكرة عليها';
+  hero.append(sub);
+  const row = el('div', 'hrow');
+  const b1 = el('button', 'hbtn', t.name ? 'ابدأ المذاكرة' : 'ارفع محاضرة'); b1.type = 'button';
+  b1.onclick = () => { if (!t.name) { go('chat'); const i = $('#chatIn'); if (i) i.focus(); return; } go('quiz'); if (t.weakCount) startReview(t.pool.slice(0, 20)); else startQuiz(t.lec.id, 8); };
+  const b2 = el('button', 'hbtn ghost', 'كمل من الشات'); b2.type = 'button';
+  b2.onclick = () => { go('chat'); const i = $('#chatIn'); if (i) i.focus(); };
+  row.append(b1, b2); hero.append(row);
+  if (d.left !== null) hero.append(el('div', 'hmeta', 'فاضل ' + arN(d.left) + ' يوم على الامتحان'));
+  wrap.append(hero);
+
+  const c2 = el('div', 'card home-ready');
+  c2.innerHTML = cardHead('bars', 'جاهزيتك للامتحان', d.plan.name || 'من محاضراتك واختباراتك');
+  if (d.ready === null) {
+    c2.insertAdjacentHTML('beforeend', '<div class="hsoon">لسه بدري، اتعمل أول اختبار وأجيبلك رقم</div><div class="muted" style="margin-top:6px;line-height:1.8">الرقم بيطلع من تغطية المنهج ودقة إجاباتك والتزامك بالخطة.</div>');
+  } else {
+    const big = el('div', 'hbig', arN(d.ready) + '٪');
+    const bar = el('div', 'hbar'); bar.innerHTML = '<i style="width:' + d.ready + '%"></i>';
+    const line = el('div', 'hform');
+    line.textContent = '٤٠٪ تغطية المنهج (' + arN(Math.round(d.cover * 100)) + '٪) + ٤٠٪ دقة الاختبارات (' + arN(Math.round(d.acc * 100)) + '٪) + ٢٠٪ الالتزام بالخطة (' + arN(Math.round(d.stick * 100)) + '٪)';
+    const how = el('button', 'hlnk', 'إزاي حسبناها؟'); how.type = 'button';
+    const ex = el('div', 'hexp'); ex.hidden = true;
+    ex.innerHTML = '<b>تغطية المنهج</b>: المحاضرات اللي رفعتها ÷ محاضرات الخطة (' + arN(d.doneLec) + ' من ' + arN(d.totalLec || d.doneLec) + ').<br><b>دقة الاختبارات</b>: إجاباتك الصح ÷ كل إجاباتك (' + arN(d.right) + ' من ' + arN(d.all) + ').<br><b>الالتزام بالخطة</b>: الأيام اللي عليها «خلصت» ÷ الأيام اللي عدت من أول يوم.';
+    how.onclick = () => { ex.hidden = !ex.hidden; };
+    c2.append(big, bar, line, how, ex);
+  }
+  wrap.append(c2);
+
+  const c3 = el('div', 'card home-weak');
+  c3.innerHTML = cardHead('target', 'نقطة ضعفك الحالية', w ? (w.p !== null ? arN(Math.round(w.p * 100)) + '٪ في ' + arN(w.a) + ' سؤال' : 'من الأسئلة اللي غلطت فيها') : 'لسه مفيش بيانات');
+  if (w) {
+    c3.append(el('div', 'hweak-n', esc(w.name)));
+    const miss = w.a ? (w.a - w.c) : w.wrong;
+    if (miss) c3.append(el('div', 'muted', 'غلطت في ' + arCount(miss, ['سؤال', 'سؤالين', 'أسئلة', 'سؤال']) + (w.a ? ' من ' + arN(w.a) : ' هنا')));
+    const bw = el('button', 'hbtn soft', 'اختبر نقاط ضعفي'); bw.type = 'button';
+    bw.onclick = () => { const list = (S.wrongs || []).slice(0, 20); go('quiz'); if (list.length) startReview(list); };
+    c3.append(bw);
+  } else {
+    c3.append(el('div', 'muted', 'اتعمل اختبار واحد ووردة هتوريك أضعف نقطة عندك على طول.'));
+    const bq = el('button', 'hbtn soft', 'ابدأ اختبار'); bq.type = 'button';
+    bq.onclick = () => { go('quiz'); };
+    c3.append(bq);
+  }
+  wrap.append(c3);
+  box.append(wrap);
+}
 function go(v, anchor) {
   $$('.view').forEach(x => x.hidden = x.id !== 'v-' + v); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'home') renderHome();
   if (v === 'chat') { renderChatSide(); scrollDown(); }
   if (v === 'lec') renderLec();
   if (v === 'quiz' && !quiz) renderQuizHome();
@@ -1075,7 +1220,7 @@ function showApp() {
   $('#auth').hidden = true; $('#app').hidden = false; applyTheme();
   const nm = session && session.user && session.user.user_metadata && session.user.user_metadata.full_name;
   const h = $('#hello'); if (h) h.textContent = nm ? 'أهلاً يا ' + String(nm).trim().split(' ')[0] : 'أهلاً بيك في وردة';
-  renderAll();
+  renderAll(); go('home');
 }
 function authErr(e) { const m = (e && e.message) || ''; if (/Invalid login/i.test(m)) return 'الإيميل أو كلمة السر غلط.'; if (/already registered/i.test(m)) return 'الإيميل ده مسجّل. جرّب تدخل.'; if (/Email not confirmed/i.test(m)) return 'أكّد الإيميل من الرسالة اللي وصلتك الأول.'; if (/rate limit|too many/i.test(m)) return 'محاولات كتير. استنى شوية.'; if (/password/i.test(m)) return 'كلمة السر ضعيفة. 8 حروف على الأقل.'; return 'حصل خطأ. جرّب تاني.'; }
 function setupAuth() {
