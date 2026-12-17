@@ -229,7 +229,9 @@ function buildPlan(p, from) {
       const u = units[i]; if (!u) return;
       const s = x.s, lec = s.lecAt[date]; let text;
       if (lec && lec.n > 0) {
-        text = lec.n === 1 ? 'محاضرة ' + arNum(lec.ks[0] + 1) : 'محاضرات ' + arNum(lec.ks[0] + 1) + ' إلى ' + arNum(lec.ks[lec.n - 1] + 1);
+        text = lec.n === 1 ? 'محاضرة ' + arNum(lec.ks[0] + 1)
+          : lec.n === 2 ? 'محاضرة ' + arNum(lec.ks[0] + 1) + ' و' + arNum(lec.ks[1] + 1)
+          : 'محاضرات ' + arNum(lec.ks[0] + 1) + '–' + arNum(lec.ks[lec.n - 1] + 1);
         s.left = Math.max(0, s.left - lec.n);
         s.done = Math.max(s.done, lec.ks[lec.n - 1] + 1);
       } else if (x.near) { text = 'مراجعة الملخصات + الأسئلة الغلط'; }
@@ -888,7 +890,7 @@ function showPlan(out) {
   const c = el('div', 'card'); const done = S.plan.done || (S.plan.done = {});
   const nSubs = planSubjects(S.plan).length;
   c.innerHTML = '<h3 style="margin:0 0 6px">الخطة: ' + arNum(r.total) + ' يوم · ' + arNum(nSubs) + ' ' + (nSubs === 1 ? 'مادة' : 'مواد') + '</h3>'
-    + '<div class="muted" style="font-size:11.8px;line-height:1.7">أقرب امتحان ' + esc(r.nearest) + ' · ' + esc(fmtDate(r.exam)) + (r.review ? ' · مراجعة حتى ' + arNum(r.review) + ' أيام قبل كل امتحان' : '') + '</div>'
+    + '<div class="muted" style="font-size:11.8px;line-height:1.7">أقرب امتحان ' + esc(r.nearest) + ' · ' + esc(fmtDate(r.exam)) + (r.review ? ' · مراجعة آخر ' + arNum(r.review) + ' أيام قبل كل امتحان' : '') + '</div>'
     + (r.warn ? '<div class="warn" style="margin-top:8px">' + esc(r.warn) + '</div>' : '');
   const today = ymd(new Date()); let limit = 10; const list = el('div');
   function draw() {
