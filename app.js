@@ -158,7 +158,11 @@ async function api(body) {
   let r; try { r = await fetch('/api/ask', { method: 'POST', headers, body: JSON.stringify(body) }); } catch (e) { const er = new Error('مفيش اتصال بالسيرفر. اتأكد من النت.'); er.code = 'net'; throw er; }
   let j = null; try { j = await r.json(); } catch (e) { /* ignore */ }
   if (r.status === 401 && sb) { showAuth(); }
-  if (!r.ok || !j || j.error) { const er = new Error((j && j.error) || 'حصل خطأ. جرّب تاني.'); er.code = j && j.code; throw er; }
+  if (r.status === 413) { const er = new Error('الملف كبير على الرفع. جرّب ملف أصغر، أو ارفع صور أقل، أو قسّم المحاضرة على ملفين.'); er.code = 'too_big'; throw er; }
+  if (!r.ok || !j || j.error) {
+    const msg = (j && j.error) || (r.status >= 500 ? 'السيرفر مش قادر يستقبل الملف دلوقتي. جرّب تاني بعد شوية أو ارفع ملف أصغر.' : 'الرفع مكمّلش. جرّب تاني، ولو حصل تاني جرّب ملف أصغر.');
+    const er = new Error(msg); er.code = j && j.code; throw er;
+  }
   return j;
 }
 function errBubble(e) {
@@ -209,7 +213,11 @@ async function ingestFiles(files) {
     if (f.size > 50 * 1024 * 1024) { notices.push(f.name + ': أكبر من 50MB.'); continue; }
     try {
       if (f.type === 'application/pdf' || ext === 'pdf') { const r = await readPdf(f, notices); text += '\n\n=== ' + f.name + ' ===\n' + r.text; images = images.concat(r.images.map(d => ({ mime: 'image/jpeg', data: d }))); pages += r.pages; names.push(f.name); }
-      else if (f.type.startsWith('image/')) { if (f.size > 15 * 1024 * 1024) { notices.push(f.name + ': صورة كبيرة قوي.'); continue; } images.push({ mime: 'image/jpeg', data: await imageFileToB64(f) }); pages += 1; names.push(f.name); }
+      else if (f.type.startsWith('image/')) {
+        if (f.size > 15 * 1024 * 1024) { notices.push(f.name + ': صورة كبيرة قوي (أكتر من 15 ميجا).'); continue; }
+        if (/hei[cf]|\.heic$|\.heif$/i.test(f.type + ' ' + f.name)) notices.push(f.name + ': صور HEIC (بتاعة الآيفون) مش بتتقرأ على كل الأجهزة. حوّلها JPEG من إعدادات الكاميرا أو صوّر السلايد تاني.');
+        images.push({ mime: 'image/jpeg', data: await imageFileToB64(f) }); pages += 1; names.push(f.name);
+      }
       else if (/^(txt|md)$/.test(ext) || f.type.startsWith('text/')) { text += '\n\n=== ' + f.name + ' ===\n' + (await f.text()); pages += 1; names.push(f.name); }
       else if (/^(docx|pptx|doc|ppt)$/.test(ext)) notices.push(f.name + ': Word وPowerPoint مش مدعومين دلوقتي. صدّره PDF الأول.');
       else notices.push(f.name + ': نوع الملف مش مدعوم.');
@@ -364,15 +372,32 @@ async function askChat(q) {
   busy = false; setBusy(false);
 }
 function setBusy(b) { $('#sendBtn').disabled = b; }
+/* ---------- حالة الرفع: كارت ثابت بيبان في أي تاب من غير ما نغيّر الشاشة ---------- */
+function upHide() { const w = $('#upStatus'); if (w) { w.hidden = true; w.className = ''; } }
+function upState(kind, title, sub, actions) {
+  const w = $('#upStatus'); if (!w) return;
+  w.hidden = false; w.className = kind || '';
+  const box = w.querySelector('.upst-in'); box.innerHTML = '';
+  if (kind === 'load') box.append(el('span', 'sp'));
+  const t = el('div', 'upst-t'); t.append(el('b', null, esc(title))); if (sub) t.append(el('span', null, esc(sub))); box.append(t);
+  if (actions && actions.length) {
+    const a = el('div', 'upst-a');
+    actions.forEach(x => { const btn = el('button', x[2] ? 'p' : '', esc(x[0])); btn.type = 'button'; btn.onclick = x[1]; a.append(btn); });
+    box.append(a);
+  }
+}
 async function uploadAndExplain(note) {
   if (busy) return; busy = true; setBusy(true);
-  const files = pendingFiles; pendingFiles = []; renderPending();
+  const files = pendingFiles.slice(); pendingFiles = []; renderPending();
+  const retry = () => { if (busy) return; upHide(); pendingFiles = files.slice(); uploadAndExplain(note); };
+  upState('load', 'بقرا الملفات…', files.map(f => f.name).join(' + '));
   addUser('📄 ' + files.map(f => f.name).join(' + ') + (note ? '\n' + note : '')); pushChat({ role: 'u', text: '📄 ' + files.map(f => f.name).join(' + ') + (note ? '\n' + note : '') });
   const t = typing(); t.innerHTML = '<span class="typing"><i></i><i></i><i></i></span> بقرا الملفات…';
   try {
     const lec = await ingestFiles(files);
     if (lec.notices.length) { chatLog().insertBefore(el('div', 'msg-b', lec.notices.map(esc).join('<br>')), t); }
     if (!lec.text && !lec.images.length) throw new Error('معرفتش أقرأ أي حاجة من الملفات. جرّب PDF أو صورة أوضح.');
+    upState('load', 'بلخّص وبشرح المحاضرة…', 'ممكن ياخد دقيقة');
     t.innerHTML = '<span class="typing"><i></i><i></i><i></i></span> بلخّص وبشرح… (ممكن ياخد دقيقة)';
     const r = await api({ mode: 'explain', question: note || '', lecture_text: lec.text, lecture_name: lec.name, images: lec.images });
     const L = { id: uid(), name: r.title || lec.name, created: Date.now(), chars: lec.text.length, scanned: !lec.text, pages: lec.pages, digest: digestOf(r) };
@@ -381,7 +406,13 @@ async function uploadAndExplain(note) {
     save('lectures', 'lecText'); setActive(L.id);
     t.remove(); const b = el('div', 'msg-b'); chatLog().append(b); renderExplain(b, r, L, false);
     pushChat({ role: 'b', kind: 'explain', ex: r, lecId: L.id }); scrollDown(); renderLectures(); renderQuizHome();
-  } catch (e) { t.remove(); chatLog().append(errBubble(e)); scrollDown(); }
+    const on = $('#tabs button.on'); if (on && on.dataset.v === 'home') renderHome();
+    upState('ok', 'المحاضرة جاهزة: ' + L.name, 'حفظتها في محاضراتي، والشات بيجاوب منها دلوقتي',
+      [['افتحها في الشات', () => { upHide(); go('chat'); scrollDown(); }, true], ['اقفل', upHide]]);
+  } catch (e) {
+    t.remove(); chatLog().append(errBubble(e)); scrollDown();
+    upState('err', 'الرفع مكنش ناجح', e.message || 'حصل خطأ. جرّب تاني.', [['جرّب تاني', retry, true], ['اقفل', upHide]]);
+  }
   busy = false; setBusy(false);
 }
 function renderPending() {
@@ -1217,11 +1248,13 @@ function setAuthMode(m) {
   $('#aGo').textContent = m === 'up' ? 'إنشاء حساب' : m === 'reset' ? 'حفظ كلمة السر' : 'دخول'; $('#aToggle').textContent = m === 'up' ? 'عندي حساب' : 'معنديش حساب'; $('#aToggle').hidden = m === 'reset'; $('#aForgot').hidden = m === 'reset';
 }
 function authMsg(t, ok) { const m = $('#aMsg'); m.textContent = t; m.className = 'msg' + (ok ? ' ok' : ''); }
+let appShown = false;
 function showApp() {
   $('#auth').hidden = true; $('#app').hidden = false; applyTheme();
   const nm = session && session.user && session.user.user_metadata && session.user.user_metadata.full_name;
   const h = $('#hello'); if (h) h.textContent = nm ? 'أهلاً يا ' + String(nm).trim().split(' ')[0] : 'أهلاً بيك في وردة';
-  renderAll(); go('home');
+  renderAll();
+  if (!appShown) { appShown = true; go('home'); }   // الرئيسية أول فتحة بس، مش مع كل تحديث جلسة
 }
 function authErr(e) { const m = (e && e.message) || ''; if (/Invalid login/i.test(m)) return 'الإيميل أو كلمة السر غلط.'; if (/already registered/i.test(m)) return 'الإيميل ده مسجّل. جرّب تدخل.'; if (/Email not confirmed/i.test(m)) return 'أكّد الإيميل من الرسالة اللي وصلتك الأول.'; if (/rate limit|too many/i.test(m)) return 'محاولات كتير. استنى شوية.'; if (/password/i.test(m)) return 'كلمة السر ضعيفة. 8 حروف على الأقل.'; return 'حصل خطأ. جرّب تاني.'; }
 function setupAuth() {
@@ -1237,7 +1270,9 @@ function setupAuth() {
     } catch (er) { authMsg(authErr(er)); }
     $('#aGo').disabled = false;
   };
-  sb.auth.onAuthStateChange((ev, s) => { session = s; if (ev === 'PASSWORD_RECOVERY') { $('#auth').hidden = false; $('#app').hidden = true; setAuthMode('reset'); return; } if (s && authMode !== 'reset') { showApp(); pullData(); } else if (!s) showAuth(); });
+  sb.auth.onAuthStateChange((ev, s) => { session = s; if (ev === 'PASSWORD_RECOVERY') { $('#auth').hidden = false; $('#app').hidden = true; setAuthMode('reset'); return; }
+    if (s && authMode !== 'reset') { if (!appShown || ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION') { showApp(); pullData(); } return; }
+    if (!s) showAuth(); });
   sb.auth.getSession().then(({ data }) => { session = data.session; if (!session) showAuth(); });
 }
 
@@ -1259,7 +1294,7 @@ function init() {
   $('#themeBtn').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); };
   const input = $('#chatIn'); const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
   input.oninput = grow; input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chatForm').requestSubmit(); } };
-  $('#fileIn').onchange = e => { const fs = Array.from(e.target.files); e.target.value = ''; if (!fs.length) return; pendingFiles = pendingFiles.concat(fs).slice(0, 10); renderPending(); input.focus(); };
+  $('#fileIn').onchange = e => { const fs = Array.from(e.target.files); e.target.value = ''; if (!fs.length) return; pendingFiles = pendingFiles.concat(fs).slice(0, 10); renderPending(); if (busy) { toast('استنى ثانية، لسه بنشتغل على اللي قبله'); return; } uploadAndExplain(''); };
   $('#chatForm').onsubmit = e => { e.preventDefault(); const q = input.value.trim(); if (busy) return; if (pendingFiles.length) { input.value = ''; grow(); uploadAndExplain(q); return; } if (!q) return; input.value = ''; grow(); askChat(q); };
   if (DEMO) { showApp(); const t = $('#todayPlan'); }
   else { if (!window.supabase) { document.body.textContent = 'مكتبة الدخول مش متحمّلة.'; return; } setupAuth(); }
