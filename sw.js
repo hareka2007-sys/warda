@@ -1,5 +1,5 @@
 // خدمة تخزين ملفات الواجهة فقط. الـAPI والدخول دايمًا من السيرفر.
-const VERSION = 'warda-v13';
+const VERSION = 'warda-v14';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/data.js', '/config.js', '/offline.html', '/manifest.webmanifest',
   '/vendor/katex.min.css', '/vendor/katex.min.js', '/vendor/auto-render.min.js', '/vendor/pdf.min.js', '/vendor/supabase.js', '/icons/warda-rose-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

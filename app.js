@@ -970,6 +970,7 @@ function bindStudyPanel() {
   const dk = $('#msDark', root); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); syncStudyPanel(); };
   const kb = $('#msKey', root); if (kb) kb.onclick = () => go('key');
   const sv = $('#msSave', root); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme'); go('chat'); toast('اتحفظ ✓'); };
+  const ap = $('#msApp', root); if (ap) ap.onclick = () => openAppSettings();
 }
 
 /* ---------- إعدادات التطبيق (من زرار الترس فوق) ---------- */
