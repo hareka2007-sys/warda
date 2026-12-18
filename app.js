@@ -21,14 +21,14 @@ const S = {
   wrongs: LS.get('wrongs', []), notes: LS.get('notes', []), plan: LS.get('plan', null), stats: LS.get('stats', {}),
   gpaRows: LS.get('gpa', [{ name: 'Math 1', h: 3, g: 'A-' }, { name: 'Physics 1', h: 3, g: 'B+' }]),
   active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0),
-  style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1),
+  style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1), autoRead: LS.get('autoread', 0),
   tasks: LS.get('tasks', [])
 };
 const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual', 'tasks'];
 let sb = null, session = null, pushTimer = null;
 function save(...keys) {
   keys.forEach(k => {
-    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks' };
+    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks', autoRead: 'autoread' };
     let ok = LS.set(map[k], S[k]);
     if (!ok && k === 'sessions') { while (!ok && S.sessions.length > 1) { S.sessions.pop(); ok = LS.set('sessions', S.sessions); } }
     if (!ok && k === 'chat') { S.chat = S.chat.slice(-10); LS.set('chat', S.chat); }
@@ -139,6 +139,166 @@ function copyText(t) {
 }
 const plain = html => { const d = document.createElement('div'); d.innerHTML = html; return d.innerText || d.textContent || ''; };
 function scrollDown(id) { const s = $(id || '#chatScroll'); const log = $('#chatLog'); const empty = !log || log.children.length <= 1; requestAnimationFrame(() => { s.scrollTop = empty ? 0 : s.scrollHeight; }); }
+
+/* ---------- القراءة بالصوت (Web Speech API، مجاني وجوه المتصفح) ---------- */
+const TTS = { btn: null, chunks: [], i: 0, voice: null };
+let ttsSeq = 0;
+const SPK_ICO = '<svg class="ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.8 6.6 8.6H3.6v6.8h3L11 19.2z"/><path d="M15 8.8a4.6 4.6 0 0 1 0 6.4M17.8 6a8.2 8.2 0 0 1 0 12"/></svg>';
+function ttsOk() { return !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function'; }
+function ttsVoice() {
+  if (!ttsOk()) return null;
+  let all = [];
+  try { all = window.speechSynthesis.getVoices() || []; } catch (e) { all = []; }
+  const ar = all.filter(v => /^ar([-_]|$)/i.test(String(v.lang || '')));
+  if (!ar.length) return null;
+  const rank = v => { const l = String(v.lang || '').toLowerCase().replace('_', '-');
+    if (l === 'ar-eg') return 0; if (l === 'ar-sa') return 1; if (/^ar-/.test(l)) return 2; return 3; };
+  ar.sort((a, b) => rank(a) - rank(b) || (a.localService === b.localService ? 0 : (a.localService ? -1 : 1)));
+  return ar[0];
+}
+function ttsBtnLabel(btn, on) {
+  if (!btn) return;
+  btn.classList.toggle('on', !!on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.setAttribute('aria-label', on ? 'وقف القراءة' : 'اسمع الجواب');
+  const l = btn.querySelector('.lbl'); if (l) l.textContent = on ? 'وقف' : 'اسمع';
+}
+function ttsStop() {
+  ttsSeq++;
+  const b = TTS.btn; TTS.btn = null; TTS.chunks = []; TTS.i = 0;
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  if (b) ttsBtnLabel(b, false);
+}
+function ttsNoVoice(btn) {
+  toast('مفيش صوت عربي على الجهاز ده');
+  if (!btn) return;
+  const l = btn.querySelector('.lbl'); if (!l) return;
+  btn.classList.add('novoice'); l.textContent = 'مفيش صوت عربي';
+  clearTimeout(btn._nv);
+  btn._nv = setTimeout(() => { btn.classList.remove('novoice'); if (!btn.classList.contains('on')) l.textContent = 'اسمع'; }, 2800);
+}
+function ttsChunks(text) {
+  const out = []; let buf = '';
+  const push = () => { if (buf.trim()) out.push(buf.trim()); buf = ''; };
+  String(text || '').split(/\s+/).forEach(w => {
+    buf += (buf ? ' ' : '') + w;
+    if (buf.length >= 150 && /[.!?؟…،,;:]$/.test(w)) push();
+    else if (buf.length >= 240) push();
+  });
+  push(); return out;
+}
+function ttsSpeak(text, btn) {
+  ttsStop();
+  if (!ttsOk()) { toast('القراءة بالصوت مش مدعومة على المتصفح ده'); return; }
+  const chunks = ttsChunks(text);
+  if (!chunks.length) { toast('مفيش كلام يتقري في الرد ده'); return; }
+  const gen = ttsSeq;
+  const run = () => {
+    if (gen !== ttsSeq) return;
+    const v = ttsVoice();
+    if (!v) { ttsNoVoice(btn); return; }
+    TTS.btn = btn || null; TTS.chunks = chunks; TTS.i = 0; TTS.voice = v;
+    ttsBtnLabel(btn, true);
+    ttsNext(gen);
+  };
+  let all = [];
+  try { all = window.speechSynthesis.getVoices() || []; } catch (e) { all = []; }
+  if (all.length) { run(); return; }
+  let fired = false;
+  const once = () => { if (fired) return; fired = true; try { window.speechSynthesis.onvoiceschanged = null; } catch (e) {} run(); };
+  try { window.speechSynthesis.onvoiceschanged = once; } catch (e) {}
+  setTimeout(once, 700);
+}
+function ttsNext(gen) {
+  if (gen !== ttsSeq || !TTS.btn) return;
+  if (TTS.i >= TTS.chunks.length) { ttsStop(); return; }
+  const u = new SpeechSynthesisUtterance(TTS.chunks[TTS.i++]);
+  u.lang = (TTS.voice && TTS.voice.lang) || 'ar-EG';
+  try { if (TTS.voice) u.voice = TTS.voice; } catch (e) {}
+  u.rate = 1; u.pitch = 1;
+  u.onend = () => ttsNext(gen);
+  u.onerror = ev => {
+    if (gen !== ttsSeq) return;
+    const er = ev && ev.error;
+    if (er === 'interrupted' || er === 'canceled') return;
+    ttsStop();
+    if (er === 'not-allowed') toast('المتصفح منع القراءة لوحده — دوس «اسمع»');
+  };
+  try { window.speechSynthesis.speak(u); } catch (e) { ttsStop(); }
+}
+function speakBtn(getRaw) {
+  const b = el('button', 'chip spk', SPK_ICO + '<span class="lbl">اسمع</span>');
+  b.type = 'button'; b.setAttribute('aria-label', 'اسمع الجواب'); b.setAttribute('aria-pressed', 'false');
+  b.onclick = () => {
+    if (TTS.btn === b) { ttsStop(); return; }
+    const txt = speakClean(getRaw());
+    if (!txt) { toast('مفيش كلام يتقري في الرد ده'); return; }
+    ttsSpeak(txt, b);
+  };
+  return b;
+}
+function autoRead(node) {
+  if (!S.autoRead || !node || typeof node._speak !== 'function') return;
+  const txt = speakClean(node._speak());
+  if (!txt) return;
+  ttsSpeak(txt, node._spkBtn || null);
+}
+function latexSpeak(src) {
+  let t = ' ' + String(src || '') + ' ';
+  const rep = (re, to) => { for (let i = 0; i < 3; i++) t = t.replace(re, to); };
+  rep(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, ' $1 على $2 ');
+  rep(/\\sqrt\s*\{([^{}]*)\}/g, ' جذر $1 ');
+  rep(/\\(?:text|mathrm|mathbf|mathit|operatorname|mbox)\s*\{([^{}]*)\}/g, ' $1 ');
+  t = t.replace(/\\begin\{[^}]*\}|\\end\{[^}]*\}/g, ' ');
+  t = t.replace(/\^\{?\s*\\circ\s*\}?/g, ' درجة ');
+  t = t.replace(/\^\{?2\}?/g, ' تربيع ');
+  t = t.replace(/\^\{?3\}?/g, ' تكعيب ');
+  t = t.replace(/\^\{?([^{}]+?)\}?/g, ' أس $1 ');
+  t = t.replace(/_\{?([^{}]+?)\}?/g, ' $1 ');
+  const MAP = [
+    [/\\times|\\cdot|\\ast/g, ' في '], [/\\div/g, ' على '], [/\\pm/g, ' زائد أو ناقص '],
+    [/\\leq|\\le(?![a-zA-Z])/g, ' أصغر من أو يساوي '], [/\\geq|\\ge(?![a-zA-Z])/g, ' أكبر من أو يساوي '],
+    [/\\neq|\\ne(?![a-zA-Z])/g, ' لا يساوي '], [/\\approx/g, ' تقريبًا يساوي '], [/\\equiv/g, ' يكافئ '],
+    [/\\Rightarrow|\\rightarrow|\\longrightarrow|\\to(?![a-zA-Z])/g, ' يؤدي إلى '],
+    [/\\infty/g, ' ما لا نهاية '], [/\\iint/g, ' تكامل مزدوج '], [/\\int/g, ' تكامل '], [/\\sum/g, ' مجموع '],
+    [/\\prod/g, ' حاصل ضرب '], [/\\lim/g, ' نهاية '], [/\\partial/g, ' مشتقة جزئية '], [/\\nabla/g, ' تدرج '],
+    [/\\pi/g, ' باي '], [/\\theta/g, ' ثيتا '], [/\\Delta/g, ' دلتا '], [/\\delta/g, ' دلتا '],
+    [/\\alpha/g, ' ألفا '], [/\\beta/g, ' بيتا '], [/\\gamma/g, ' جاما '], [/\\lambda/g, ' لامدا '],
+    [/\\mu/g, ' ميو '], [/\\Sigma|\\sigma/g, ' سيجما '], [/\\Omega|\\omega/g, ' أوميجا '], [/\\phi/g, ' فاي '],
+    [/\\rho/g, ' رو '], [/\\epsilon/g, ' إبسلون '], [/\\angle/g, ' زاوية '],
+    [/\\sin/g, ' جا '], [/\\cos/g, ' جتا '], [/\\tan/g, ' ظا '], [/\\log/g, ' لوغاريتم '], [/\\ln/g, ' لين '],
+    [/\\left|\\right|\\big|\\Big/g, ' '], [/\\%|\\percent/g, ' بالمية '], [/\\[a-zA-Z]+/g, ' ']
+  ];
+  MAP.forEach(p => { t = t.replace(p[0], p[1]); });
+  t = t.replace(/=/g, ' يساوي ').replace(/\+/g, ' زائد ').replace(/-/g, ' ناقص ')
+    .replace(/</g, ' أصغر من ').replace(/>/g, ' أكبر من ').replace(/%/g, ' بالميه ');
+  t = t.replace(/[{}()\[\]\\]/g, ' ');
+  return t.replace(/\s+/g, ' ').trim();
+}
+function speakClean(raw) {
+  let t = String(raw == null ? '' : raw).replace(/\r/g, '');
+  if (!t.trim()) return '';
+  t = t.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' فيه كود في الجواب. ');
+  t = t.replace(/(?:^[ \t]*\|[^\n]*\|[ \t]*$\n?){1,}/gm, ' \u0001 ');
+  t = t.replace(/<[^>]*>/g, ' ');
+  t = t.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, ' و ').replace(/&(?:lt|gt|quot|#39);/gi, ' ');
+  t = t.replace(/\$\$([\s\S]+?)\$\$/g, (m, a) => ' ' + latexSpeak(a) + ' ');
+  t = t.replace(/\\\[([\s\S]+?)\\\]/g, (m, a) => ' ' + latexSpeak(a) + ' ');
+  t = t.replace(/\\\(([\s\S]+?)\\\)/g, (m, a) => ' ' + latexSpeak(a) + ' ');
+  t = t.replace(/\$([^$\n]+?)\$/g, (m, a) => ' ' + latexSpeak(a) + ' ');
+  t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');
+  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  t = t.replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-*•+]\s+/gm, '').replace(/^\s*\d+[.)]\s+/gm, '').replace(/^\s*>\s?/gm, '');
+  t = t.replace(/`([^`]*)`/g, ' $1 ');
+  t = t.replace(/[*_~]{1,3}/g, '');
+  t = t.replace(/\s*=\s*/g, ' يساوي ');
+  t = t.replace(/[|]/g, ' ');
+  t = t.replace(/\u0001/g, ' فيه جدول في الجواب. ');
+  t = t.replace(/[\uE000-\uE005]/g, ' ');
+  try { t = t.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, ' '); } catch (e) {}
+  t = t.replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[+d]);
+  return t.replace(/\s+/g, ' ').trim();
+}
 
 /* ---------- جملة اليوم ---------- */
 const QUOTES = ['كل مادة بتخلصها النهارده بتفتحلك باب في الترم الجاي. كمّل!', 'خطوة صغيرة كل يوم أحسن من مذاكرة ليلة الامتحان.', 'مش لازم تكون مثالي، لازم تكمّل.', 'اللي بيذاكر النهارده بيرتاح يوم الامتحان.', 'الفهم أهم من الحفظ. اسأل لحد ما تفهم.', 'غلطة النهارده هي نقطة بتكسبها يوم الامتحان.', 'ركّز 25 دقيقة، وبعدين ريّح 5. وكرر.', 'الهندسة بتتبني طوبة طوبة. ابدأ بالأساس.', 'أنت أقوى من اللي بتفتكره.', 'نام كويس. المخ بيثبّت المعلومة وانت نايم.', 'سؤال "ليه؟" هو أقصر طريق للفهم.', 'ابدأ بالمادة الصعبة وانت نشيط.', 'كل مسألة بتحلها بتخليك أسرع في اللي بعدها.', 'التعب مؤقت، والتقدير بيفضل.', 'ذاكر شوية كل يوم، مش كتير مرة واحدة.', 'لو واقف عند حاجة، اطلب مثال تاني.', 'الأسئلة الغلط هي كنزك، راجعها.', 'مفيش حد وُلد فاهم Math. كلنا بنتعلم.', 'ريّح دماغك: مشي 10 دقايق بيفرق.', 'حدد هدف النهارده وخلّصه.', 'النجاح من 60%. وانت هتوصل أبعد من كده.', 'اشرب مياه وكمّل.', 'قارن نفسك بنفسك إمبارح، مش بحد تاني.', 'الامتحان مش عدو، هو فرصة تثبت اللي اتعلمته.', 'لخّص بكلامك. اللي تقدر تشرحه، تكون فهمته.', 'ابعد عن الموبايل ساعة وهتتفاجئ.', 'يوم راحة في الأسبوع بيخليك تكمّل أطول.', 'اتعلم من كل غلطة وابتسم.', 'قدّامك ترم جديد وفرصة جديدة.', 'حورس جامعتك، وانت بتبني مستقبلك فيها.'];
@@ -364,10 +524,10 @@ function syncSession() {
   S.sessions.unshift(rec); S.sessions = mergeSessions(S.sessions, []);
   save('sessions', 'curId');
 }
-function newChat() { syncSession(); S.chat = []; S.curId = null; save('chat', 'curId'); renderChat(); closeHistory(); }
+function newChat() { ttsStop(); syncSession(); S.chat = []; S.curId = null; save('chat', 'curId'); renderChat(); closeHistory(); }
 function openSession(id) {
   const r = S.sessions.find(x => x.id === id); if (!r) return;
-  syncSession(); S.chat = r.chat.slice(); S.curId = r.id; save('chat', 'curId'); renderChat(); closeHistory();
+  ttsStop(); syncSession(); S.chat = r.chat.slice(); S.curId = r.id; save('chat', 'curId'); renderChat(); closeHistory();
 }
 function closeHistory() { const o = $('#histBox'); if (o) o.remove(); }
 function sessionText(r) { return (r.title + ' ' + r.chat.map(m => m.text || (m.ex && m.ex.summary) || '').join(' ')).toLowerCase(); }
@@ -406,6 +566,8 @@ function botBubble(m, idx) {
   b.innerHTML = '<div class="ans" dir="auto">' + (m.pre ? '<b>' + esc(m.pre) + '</b>' : '') + md(m.text) + (m.eq ? eqHtml(m.eq) : '') + (m.flow && m.flow.length ? flowHtml(m.flow) : '') + '</div>';
   const tg = srcTag(m.src); if (tg) b.append(el('span', 'tag', esc(tg)));
   const c = el('div', 'row-btns');
+  const sayRaw = () => (m.pre ? m.pre + ': ' : '') + (m.text || '') + (m.eq ? ' . ' + m.eq : '');
+  const spk = speakBtn(sayRaw);
   const cp = el('button', 'chip', 'نسخ الرد'); cp.onclick = () => copyText(plain(md(m.text)));
   const ok = el('button', 'chip' + (S.fb[m.id] === 1 ? ' on' : ''), 'مفيد'), no = el('button', 'chip' + (S.fb[m.id] === -1 ? ' on' : ''), 'مش مفيد');
   const setFb = v => { S.fb[m.id] = S.fb[m.id] === v ? 0 : v; save('fb'); ok.classList.toggle('on', S.fb[m.id] === 1); no.classList.toggle('on', S.fb[m.id] === -1); };
@@ -413,7 +575,7 @@ function botBubble(m, idx) {
   const nt = el('button', 'chip', 'حفظ في ملاحظاتي'); nt.onclick = () => { addNote(plain(md(m.text))); };
   const ns = el('button', 'chip p', 'مفهمتش'); ns.type = 'button';
   ns.onclick = () => { S.confused.unshift({ id: m.id || uid(), text: plain(md(m.text)).slice(0, 700), ts: Date.now() }); S.confused = S.confused.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i).slice(0, 30); save('confused'); askChat('مفهمتش الشرح اللي فات. اشرحلي نفس الكلام ده بشكل أبسط وبمثال: «' + plain(md(m.text)).slice(0, 400) + '»'); };
-  c.append(cp, ok, no, nt, ns);
+  c.append(spk, cp, ok, no, nt, ns);
   if (m.quiz) {
     const q = m.quiz, w = el('div', 'qin'), why = el('div', 'muted'); let done = false;
     w.append(el('div', 'qin-q', md(q.q)));
@@ -435,6 +597,7 @@ function botBubble(m, idx) {
     ans.append(ab);
   });
   if (m.quiz) b.append(c); else b.append(c, ans);
+  b._speak = sayRaw; b._spkBtn = spk;
   return b;
 }
 async function answerAction(k, label, text, btn) {
@@ -448,12 +611,12 @@ async function answerAction(k, label, text, btn) {
       if (!okQ) throw new Error('معرفتش أعملك سؤال مظبوط دلوقتي. جرّب تاني.');
       t.remove();
       const m = { role: 'b', text: 'سؤال على اللي فوق 👇', quiz: Object.assign({}, q, { lecture: lec ? lec.name : '' }) };
-      pushChat(m); chatLog().append(botBubble(m)); scrollDown();
+      pushChat(m); const nb = botBubble(m); chatLog().append(nb); scrollDown(); autoRead(nb);
     } else {
       const r = await api(Object.assign({ mode: 'reexplain', choice: k, step: { title: label, body: text.slice(0, 2500) } }, lectureContext(lec ? lec.id : null)));
       t.remove();
       const m = { role: 'b', text: r.body || '', pre: label, eq: r.equation || '', flow: r.diagram || [] };
-      pushChat(m); chatLog().append(botBubble(m)); scrollDown();
+      pushChat(m); const nb = botBubble(m); chatLog().append(nb); scrollDown(); autoRead(nb);
     }
   } catch (e) {
     t.remove();
@@ -463,6 +626,7 @@ async function answerAction(k, label, text, btn) {
   busy = false; setBusy(false); if (btn) btn.disabled = false;
 }
 function renderChat() {
+  if (TTS.btn && !document.contains(TTS.btn)) ttsStop();
   const log = chatLog(); log.innerHTML = '';
   if (!S.chat.length) { const g = el('div', 'msg-b', 'أهلا أنا <b>وردة</b> 🌹 مساعدتك في ليفل زيرو. ارفع محاضرة PDF أو صور سلايدات، أو اسألني عن المواد والمتطلبات السابقة والتقديرات.'); log.append(g); }
   S.chat.forEach((m, i) => {
@@ -481,7 +645,7 @@ async function askChat(q) {
   try {
     const hist = S.chat.slice(0, -1).filter(m => !m.err && m.kind !== 'explain').slice(-6).map(m => ({ role: m.role === 'u' ? 'user' : 'model', text: m.text }));
     const r = await api(Object.assign({ mode: 'chat', question: q, history: hist }, lectureContext(S.active)));
-    t.remove(); const m = { role: 'b', id: uid(), text: r.answer, src: r.source }; pushChat(m); chatLog().append(botBubble(m)); scrollDown();
+    t.remove(); const m = { role: 'b', id: uid(), text: r.answer, src: r.source }; pushChat(m); const nb = botBubble(m); chatLog().append(nb); scrollDown(); autoRead(nb);
   } catch (e) { t.remove(); chatLog().append(errBubble(e)); scrollDown(); }
   busy = false; setBusy(false);
 }
@@ -519,7 +683,7 @@ async function uploadAndExplain(note) {
     Object.keys(S.lecText).forEach(k => { if (!lectureById(k)) delete S.lecText[k]; });
     save('lectures', 'lecText'); setActive(L.id);
     t.remove(); const b = el('div', 'msg-b'); chatLog().append(b); renderExplain(b, r, L, false);
-    pushChat({ role: 'b', kind: 'explain', ex: r, lecId: L.id }); scrollDown(); renderLectures(); renderQuizHome();
+    pushChat({ role: 'b', kind: 'explain', ex: r, lecId: L.id }); scrollDown(); autoRead(b); renderLectures(); renderQuizHome();
     const on = $('#tabs button.on'); if (on && on.dataset.v === 'home') renderHome();
     upState('ok', 'المحاضرة جاهزة: ' + L.name, 'حفظتها في محاضراتي، والشات بيجاوب منها دلوقتي',
       [['افتحها في الشات', () => { upHide(); go('chat'); scrollDown(); }, true], ['اقفل', upHide]]);
@@ -566,6 +730,9 @@ function renderExplain(box, ex, lec, all) {
   const N = ex.steps.length;
   const head = el('div', null, '<b dir="auto">' + esc(ex.title || lec.name) + '</b> <span class="tag">' + N + ' خطوات' + (lec.pages ? ' · ' + lec.pages + ' صفحة' : '') + '</span><h4>ملخص المحاضرة</h4>' + md(ex.summary));
   if (ex.key_terms && ex.key_terms.length) head.innerHTML += '<h4>المصطلحات</h4><ul>' + ex.key_terms.map(t => '<li><span class="en">' + esc(t.en) + '</span>: ' + esc(t.ar) + '</li>').join('') + '</ul>';
+  const spk = speakBtn(() => (ex.title || lec.name) + '. ' + (ex.summary || ''));
+  box._speak = () => (ex.title || lec.name) + '. ' + (ex.summary || ''); box._spkBtn = spk;
+  const spkRow = el('div', 'row-btns'); spkRow.append(spk); head.append(spkRow);
   const steps = el('div'); const tail = el('div');
   box.append(head, steps, tail);
   let shown = 0;
@@ -1214,8 +1381,9 @@ const STYLE_NAMES = { fun: 'ودود ومرح 😄', calm: 'ودود وهادئ 
 function syncStudyPanel() {
   const root = $('#v-settings'); if (!root) return;
   $$('.ms-opt', root).forEach(b => { const on = b.dataset.style === S.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
-  const sp = $('#msSpiritual', root), dk = $('#msDark', root);
+  const sp = $('#msSpiritual', root), dk = $('#msDark', root), ar = $('#msAutoRead', root);
   if (sp) { sp.classList.toggle('on', !!S.spiritual); sp.setAttribute('aria-checked', S.spiritual ? 'true' : 'false'); }
+  if (ar) { ar.classList.toggle('on', !!S.autoRead); ar.setAttribute('aria-checked', S.autoRead ? 'true' : 'false'); }
   if (dk) { dk.classList.toggle('on', S.theme === 'dark'); dk.setAttribute('aria-checked', S.theme === 'dark' ? 'true' : 'false'); }
 }
 function bindStudyPanel() {
@@ -1223,8 +1391,15 @@ function bindStudyPanel() {
   $$('.ms-opt', root).forEach(b => { b.onclick = () => { S.style = b.dataset.style; save('style'); syncStudyPanel(); }; });
   const sp = $('#msSpiritual', root); if (sp) sp.onclick = () => { S.spiritual = S.spiritual ? 0 : 1; save('spiritual'); syncStudyPanel(); };
   const dk = $('#msDark', root); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); syncStudyPanel(); };
+  const ar = $('#msAutoRead', root); if (ar) ar.onclick = () => {
+    S.autoRead = S.autoRead ? 0 : 1; save('autoRead'); syncStudyPanel();
+    if (!S.autoRead) { ttsStop(); return; }
+    if (!ttsOk()) { toast('المتصفح ده مش بيدعم القراءة بالصوت'); return; }
+    if (!ttsVoice()) { toast('مفيش صوت عربي على الجهاز — نزّل صوت عربي من إعدادات الجهاز'); return; }
+    toast('القراءة التلقائية اتشغلت');
+  };
   const kb = $('#msKey', root); if (kb) kb.onclick = () => go('key');
-  const sv = $('#msSave', root); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme'); go('chat'); toast('اتحفظ ✓'); };
+  const sv = $('#msSave', root); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme', 'autoRead'); go('chat'); toast('اتحفظ ✓'); };
   const ap = $('#msApp', root); if (ap) ap.onclick = () => openAppSettings();
 }
 
@@ -1800,6 +1975,6 @@ function init() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (DEMO) console.info('وردة: وضع تجريبي. ضيف بيانات Supabase في config.js.');
 }
-window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings }; // للاختبار
+window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings, speakClean, ttsVoice }; // للاختبار
 init();
 })();
