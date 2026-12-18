@@ -130,7 +130,7 @@ b,strong{font-weight:600}
 .ctx{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 6px 0 11px;border-radius:999px;background:var(--pink-50);
   border:1px solid var(--pink-line);color:var(--pink-d);font-size:11.8px;font-weight:500;max-width:260px;overflow:hidden}
 .ctx span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ctx .x{width:20px;height:20px;border-radius:50%;background:var(--card);border:1px solid var(--pink-line);color:var(--pink-d);display:grid;place-items:center;cursor:pointer;flex:none}
+.ctx .x{width:20px;height:20px;padding:0;border-radius:50%;background:var(--card);border:1px solid var(--pink-line);color:var(--pink-d);display:grid;place-items:center;cursor:pointer;flex:none}
 .scroll{flex:1;min-height:0;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
 #chatLog{display:flex;flex-direction:column;gap:12px}
 .msg-u{align-self:flex-start;max-width:min(620px,88%);background:var(--pink-50);border:1px solid var(--pink-line);border-radius:16px;border-start-end-radius:6px;

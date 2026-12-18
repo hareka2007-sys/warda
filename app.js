@@ -138,7 +138,23 @@ function copyText(t) {
   function fallback() { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('معرفتش أنسخ'); } a.remove(); }
 }
 const plain = html => { const d = document.createElement('div'); d.innerHTML = html; return d.innerText || d.textContent || ''; };
-function scrollDown(id) { const s = $(id || '#chatScroll'); const log = $('#chatLog'); const empty = !log || log.children.length <= 1; requestAnimationFrame(() => { s.scrollTop = empty ? 0 : s.scrollHeight; }); }
+function scrollDown(id) {
+  const s = $(id || '#chatScroll'), log = $('#chatLog');
+  if (!s) return;
+  const empty = !log || log.children.length <= 1;
+  const pin = () => {
+    if (!s.isConnected) return;
+    if (empty || !log) { s.scrollTop = 0; return; }
+    const d = log.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom;
+    if (Math.abs(d) > 1) s.scrollTop = Math.max(0, Math.min(s.scrollHeight - s.clientHeight, s.scrollTop + d));
+  };
+  requestAnimationFrame(pin);
+  clearTimeout(scrollDown._t);
+  scrollDown._t = setTimeout(() => {
+    const d = log ? log.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom : 0;
+    if (d > 0 && d < 200) pin();
+  }, 320);
+}
 
 /* ---------- القراءة بالصوت (Web Speech API، مجاني وجوه المتصفح) ---------- */
 const TTS = { btn: null, chunks: [], i: 0, voice: null };
