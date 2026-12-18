@@ -82,6 +82,8 @@ b,strong{font-weight:600}
 #views{flex:1;min-height:0;display:flex;flex-direction:column}
 .view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .view[hidden]{display:none}
+/* تمرير راسي لتابات المحتوى الطويلة (كانت بتتقص عند .view overflow:hidden) */
+#planBox,#tasksBox,#lecBox,#quizBox,#hardBox,#statsBox,#toolsBox,#keyBox{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--pink-line) transparent}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:minmax(0,1fr);gap:18px;align-items:stretch;flex:1;min-height:0}
 .col{display:flex;flex-direction:column;gap:16px;min-width:0}
 .col.main{min-height:0}
