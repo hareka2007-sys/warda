@@ -22,7 +22,7 @@ const S = {
   gpaRows: LS.get('gpa', [{ name: 'Math 1', h: 3, g: 'A-' }, { name: 'Physics 1', h: 3, g: 'B+' }]),
   active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0),
   style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1), autoRead: LS.get('autoread', 0),
-  tasks: LS.get('tasks', []), trash: LS.get('trash', {}), ts: LS.get('ts', {}), lecDel: LS.get('lecDel', {})
+  tasks: LS.get('tasks', []), trash: LS.get('trash', {}), ts: LS.get('ts', {}), lecDel: LS.get('lecDel', {}), lecSrv: LS.get('lecSrv', {})
 };
 // تنضيف علامات المسح الأقدم من ٦٠ يوم
 (function pruneTrash() {
@@ -33,7 +33,9 @@ const S = {
 const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual', 'tasks', 'trash', 'ts'];
 const COLL = ['tasks', 'notes', 'wrongs', 'confused']; // بتتدمج بالـid، مش بتستبدل
 const LSKEY = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks', autoRead: 'autoread', trash: 'trash', ts: 'ts' };
-let sb = null, session = null, pushTimer = null, pullAt = 0, lecSync = true;
+let sb = null, session = null, pushTimer = null, pullAt = 0, lecFailAt = 0;
+const LEC_RETRY = 20000; // لو الجدول لسه مش موجود، بنحاول تاني كل دقيقة بدل ما نقفل المزامنة خالص
+function lecBlocked() { return lecFailAt > 0 && (Date.now() - lecFailAt) < LEC_RETRY; }
 function save(...keys) {
   keys.forEach(k => {
     let ok = LS.set(LSKEY[k], S[k]);
@@ -148,31 +150,42 @@ async function pullData(force) {
 }
 /* ---------- محاضرات على السيرفر ---------- */
 function lecGone(e) { return !!e && (e.code === '42P01' || /does not exist|schema cache|Could not find the table/i.test(e.message || '')); }
+function lecStat(o) { S.lecSrv = o; LS.set('lecSrv', o); }
+function lecErr(e) { lecStat(Object.assign({}, S.lecSrv || {}, { ok: false, err: (e && (e.message || e.code)) || 'خطأ غير معروف', at: Date.now() })); }
 function pruneLecText(keep) {
   const ids = S.lectures.slice(0, keep || 15).map(l => l.id); if (S.active) ids.push(S.active);
   const set = new Set(ids);
   Object.keys(S.lecText).forEach(k => { if (!set.has(k)) delete S.lecText[k]; });
 }
-async function pushLecture(l) {
-  if (PREVIEW || !sb || !session || !l || !lecSync) return;
-  try {
-    const { error } = await sb.from('user_lectures').upsert({
-      user_id: session.user.id, id: l.id, name: l.name || '', pages: l.pages || 0, chars: l.chars || 0,
-      digest: l.digest || '', text: S.lecText[l.id] || '', created_at: new Date(l.created || Date.now()).toISOString()
-    }, { onConflict: 'user_id,id' });
-    if (error) { if (lecGone(error)) lecSync = false; return; }
-    l.synced = 1; LS.set('lectures', S.lectures);
-  } catch (e) { /* تجاهل */ }
+async function pushLecture(l, force) {
+  if (PREVIEW || !sb || !session || !l) return false;
+  if (!force && lecBlocked()) return false;
+  const row = {
+    user_id: session.user.id, id: l.id, name: l.name || '', pages: l.pages || 0, chars: l.chars || 0,
+    digest: l.digest || '', text: String(S.lecText[l.id] || '').slice(0, 120000), created_at: new Date(l.created || Date.now()).toISOString()
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { error } = await sb.from('user_lectures').upsert(row, { onConflict: 'user_id,id' });
+      if (!error) { l.synced = 1; LS.set('lectures', S.lectures); lecFailAt = 0; lecStat(Object.assign({}, S.lecSrv || {}, { ok: true, at: Date.now(), err: '' })); return true; }
+      if (lecGone(error)) { lecFailAt = Date.now(); return false; }
+      lecErr(error);
+      if (attempt === 0) await new Promise(r => setTimeout(r, 800));
+    } catch (e) { lecErr(e); if (attempt === 0) await new Promise(r => setTimeout(r, 800)); }
+  }
+  return false;
 }
 async function delLectureRemote(id) {
-  if (PREVIEW || !sb || !session || !id || !lecSync) return;
-  try { const { error } = await sb.from('user_lectures').delete().eq('user_id', session.user.id).eq('id', id); if (lecGone(error)) lecSync = false; } catch (e) { /* تجاهل */ }
+  if (PREVIEW || !sb || !session || !id || lecBlocked()) return;
+  try { const { error } = await sb.from('user_lectures').delete().eq('user_id', session.user.id).eq('id', id); if (lecGone(error)) lecFailAt = Date.now(); else if (error) lecErr(error); } catch (e) { lecErr(e); }
 }
 async function pullLectures() {
-  if (PREVIEW || !sb || !session || !lecSync) return;
+  if (PREVIEW || !sb || !session || lecBlocked()) return;
   try {
     const { data, error } = await sb.from('user_lectures').select('id,name,pages,chars,digest,created_at').eq('user_id', session.user.id).order('created_at', { ascending: false });
-    if (error) { if (lecGone(error)) lecSync = false; return; }
+    if (error) { if (lecGone(error)) lecFailAt = Date.now(); else lecErr(error); return; }
+    lecFailAt = 0;
+    lecStat({ ok: true, at: Date.now(), n: Array.isArray(data) ? data.length : 0, err: '' });
     if (!Array.isArray(data)) return;
     // اللي اتمسح على الجهاز ده ومكانش النت شغال وقتها: نمسحه من السيرفر دلوقتي
     const rows = data.filter(r => { if (S.lecDel && S.lecDel[r.id]) { delLectureRemote(r.id); return false; } return true; });
@@ -194,15 +207,15 @@ async function pullLectures() {
   } catch (e) { /* تجاهل */ }
 }
 async function migrateLectures() {
-  if (PREVIEW || !sb || !session || !lecSync) return;
+  if (PREVIEW || !sb || !session || lecBlocked()) return;
   const todo = S.lectures.filter(l => !l.synced).slice(0, 15);
-  for (const l of todo) { await pushLecture(l); if (!lecSync) return; }
+  for (const l of todo) { const sent = await pushLecture(l); if (lecBlocked()) return; if (!sent && !l.synced) return; }
 }
 async function ensureLecText(id) {
   if (!id) return '';
   if (S.lecText[id]) return S.lecText[id];
   const l = lectureById(id); if (!l) return '';
-  if (sb && session && !PREVIEW && lecSync) {
+  if (sb && session && !PREVIEW && !lecBlocked()) {
     try {
       const { data } = await sb.from('user_lectures').select('text').eq('user_id', session.user.id).eq('id', id).maybeSingle();
       if (data && data.text) { S.lecText[id] = data.text; LS.set('lectext', S.lecText); }
@@ -855,7 +868,7 @@ async function uploadAndExplain(note) {
     const r = await api({ mode: 'explain', question: note || '', lecture_text: lec.text, lecture_name: lec.name, images: lec.images });
     const L = { id: uid(), name: r.title || lec.name, created: Date.now(), chars: lec.text.length, scanned: !lec.text, pages: lec.pages, digest: digestOf(r) };
     S.lectures.unshift(L); S.lecText[L.id] = lec.text; S.lectures = S.lectures.slice(0, 100);
-    pruneLecText(); save('lectures', 'lecText'); setActive(L.id); pushLecture(L);
+    pruneLecText(); save('lectures', 'lecText'); setActive(L.id); pushLecture(L, true);
     t.remove(); const b = el('div', 'msg-b'); chatLog().append(b); renderExplain(b, r, L, false);
     pushChat({ role: 'b', kind: 'explain', ex: r, lecId: L.id }); scrollDown(); autoRead(b); renderLectures(); renderQuizHome();
     const on = $('#tabs button.on'); if (on && on.dataset.v === 'home') renderHome();
@@ -1392,6 +1405,7 @@ function renderSettingsTab() {
     + '<div class="krow"><span>ملاحظاتي</span><span class="end">' + S.notes.length + '</span></div>'
     + '<div class="krow"><span>أسئلة محفوظة</span><span class="end">' + S.wrongs.length + '</span></div>'
     + '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>'
+    + (DEMO ? '' : lecSyncLine())
     + '<div class="muted" style="font-size:11.6px;margin-top:9px;line-height:1.7">'
     + (DEMO ? 'من غير حساب: البيانات على الجهاز ده بس.' : 'المحاضرات والمهام والملاحظات والخطة بتتزامن مع حسابك، فأي جهاز تدخل منه بتلاقيها. مفتاح Gemini بيتحفظ على الجهاز بس.')
     + '</div></div>';
@@ -1415,6 +1429,17 @@ function setupMobileHeader() {
     + '.tbtn#settingsBtn,.tbtn#historyBtn{padding:0 9px;font-size:11.6px}'
     + '}';
   document.head.appendChild(st);
+}
+function lecSyncLine() {
+  const s = S.lecSrv || {};
+  const when = s.at ? new Date(s.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (s.err) return '<div class="krow"><span>المحاضرات على السيرفر</span><span class="end" style="font-size:11.4px;font-weight:500;color:var(--muted)">محتاجة مراجعة</span></div>'
+    + '<div class="warn" style="font-size:11px;margin-top:2px">آخر محاولة فشلت: ' + esc(s.err) + '</div>';
+  let label;
+  if (s.ok && typeof s.n === 'number') label = arNum(s.n) + ' ' + arPlural(s.n, ['محاضرة', 'محاضرتين', 'محاضرات', 'محاضرة']) + ' على حسابك · آخر مزامنة ' + when;
+  else if (s.ok) label = 'آخر رفع نجح ' + when;
+  else label = 'لسه ما اتزامنتش من الفتحة دي';
+  return '<div class="krow"><span>المحاضرات على السيرفر</span><span class="end" style="font-size:11.4px;font-weight:500">' + esc(label) + '</span></div>';
 }
 function goSettings() {
   go('settings');
@@ -2222,7 +2247,7 @@ function init() {
   $('#chatForm').onsubmit = e => { e.preventDefault(); const q = input.value.trim(); if (busy) return; if (pendingFiles.length) { input.value = ''; grow(); uploadAndExplain(q); return; } if (!q) return; input.value = ''; grow(); askChat(q); };
   if (DEMO) { showApp(); const t = $('#todayPlan'); }
   else { if (!window.supabase) { document.body.textContent = 'مكتبة الدخول مش متحمّلة.'; return; } setupAuth(); }
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   if (DEMO) console.info('وردة: وضع تجريبي. ضيف بيانات Supabase في config.js.');
 }
 window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings, speakClean, ttsVoice, mergeRemote, pullData, pushNow, ensureLecText, pullLectures, pomo }; // للاختبار
