@@ -22,47 +22,204 @@ const S = {
   gpaRows: LS.get('gpa', [{ name: 'Math 1', h: 3, g: 'A-' }, { name: 'Physics 1', h: 3, g: 'B+' }]),
   active: LS.get('active', null), sessions: LS.get('sessions', []), confused: LS.get('confused', []), curId: LS.get('curId', null), theme: LS.get('theme', 'mix'), fb: LS.get('fb', {}), updated: LS.get('updated', 0),
   style: LS.get('style', 'fun'), spiritual: LS.get('spiritual', 1), autoRead: LS.get('autoread', 0),
-  tasks: LS.get('tasks', [])
+  tasks: LS.get('tasks', []), trash: LS.get('trash', {}), ts: LS.get('ts', {}), lecDel: LS.get('lecDel', {})
 };
-const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual', 'tasks'];
-let sb = null, session = null, pushTimer = null;
+// تنضيف علامات المسح الأقدم من ٦٠ يوم
+(function pruneTrash() {
+  const cut = Date.now() - 60 * DAY; let any = false;
+  Object.keys(S.trash || {}).forEach(k => { Object.keys(S.trash[k] || {}).forEach(id => { if (+S.trash[k][id] < cut) { delete S.trash[k][id]; any = true; } }); });
+  if (any) LS.set('trash', S.trash);
+})();
+const SYNCED = ['wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'sessions', 'confused', 'style', 'spiritual', 'tasks', 'trash', 'ts'];
+const COLL = ['tasks', 'notes', 'wrongs', 'confused']; // بتتدمج بالـid، مش بتستبدل
+const LSKEY = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks', autoRead: 'autoread', trash: 'trash', ts: 'ts' };
+let sb = null, session = null, pushTimer = null, pullAt = 0, lecSync = true;
 function save(...keys) {
   keys.forEach(k => {
-    const map = { chat: 'chat', lectures: 'lectures', lecText: 'lectext', wrongs: 'wrongs', notes: 'notes', plan: 'plan', stats: 'stats', gpaRows: 'gpa', active: 'active', theme: 'theme', fb: 'fb', sessions: 'sessions', confused: 'confused', curId: 'curid', style: 'style', spiritual: 'spiritual', tasks: 'tasks', autoRead: 'autoread' };
-    let ok = LS.set(map[k], S[k]);
+    let ok = LS.set(LSKEY[k], S[k]);
     if (!ok && k === 'sessions') { while (!ok && S.sessions.length > 1) { S.sessions.pop(); ok = LS.set('sessions', S.sessions); } }
     if (!ok && k === 'chat') { S.chat = S.chat.slice(-10); LS.set('chat', S.chat); }
     if (!ok && k === 'lecText') toast('مساحة التخزين امتلت. امسح محاضرات قديمة من الأدوات.');
   });
-  if (keys.some(k => SYNCED.includes(k))) { S.updated = Date.now(); LS.set('updated', S.updated); schedulePush(); }
+  const touched = keys.filter(k => SYNCED.indexOf(k) >= 0);
+  if (touched.length) {
+    const now = Date.now();
+    S.ts = S.ts || {}; touched.forEach(k => { S.ts[k] = now; }); LS.set('ts', S.ts);
+    S.updated = now; LS.set('updated', S.updated);
+    schedulePush();
+  }
 }
 function mergeSessions(a, b) {
   const m = new Map();
   (a || []).concat(b || []).forEach(r => { if (!r || !r.id) return; const o = m.get(r.id); if (!o || r.ts > o.ts) m.set(r.id, r); });
   return Array.from(m.values()).sort((x, y) => (y.pin ? 1 : 0) - (x.pin ? 1 : 0) || y.ts - x.ts).slice(0, 30);
 }
+/* ---------- المزامنة: دمج بدل استبدال ---------- */
+function stamp(r) { return Math.max(+r.ts || 0, +r.at || 0, +r.created || 0, +r.doneAt || 0, +r.updated || 0); }
+function buried(kind, id) { return +(((S.trash || {})[kind] || {})[id] || 0); }
+function bury(kind, id) { if (!id) return; S.trash = S.trash || {}; (S.trash[kind] = S.trash[kind] || {})[id] = Date.now(); }
+function unionList(a, b, kind) {
+  const m = new Map();
+  (a || []).forEach(r => { if (r && r.id) m.set(r.id, r); });
+  (b || []).forEach(r => { if (!r || !r.id) return; const o = m.get(r.id); if (!o || stamp(r) >= stamp(o)) m.set(r.id, r); });
+  const out = []; m.forEach((r, id) => { if (buried(kind, id) <= stamp(r)) out.push(r); });
+  return out;
+}
+function mergeRemote(remote) {
+  if (!remote || typeof remote !== 'object') return false;
+  const lts = S.ts || {}, rts = remote.ts || {}, next = {};
+  // ١) الليستات اللي ليها id: اتحاد بالـid + اللي اتمسح ميرجعش
+  COLL.forEach(k => {
+    if (!Array.isArray(remote[k])) return;
+    let m = unionList(S[k], remote[k], k);
+    if (k === 'notes') m = m.sort((a, b) => (+b.at || 0) - (+a.at || 0)).slice(0, 100);
+    if (k === 'confused') m = m.sort((a, b) => (+b.ts || 0) - (+a.ts || 0)).slice(0, 30);
+    next[k] = m;
+  });
+  if (Array.isArray(remote.sessions)) next.sessions = mergeSessions(S.sessions, remote.sessions).filter(r => buried('sessions', r.id) <= stamp(r));
+  // ٢) علامات المسح
+  if (remote.trash && typeof remote.trash === 'object') {
+    const tr = S.trash || {};
+    Object.keys(remote.trash).forEach(kind => {
+      const o = Object.assign({}, tr[kind] || {}), b = remote.trash[kind] || {};
+      Object.keys(b).forEach(id => { o[id] = Math.max(+o[id] || 0, +b[id] || 0); });
+      tr[kind] = o;
+    });
+    S.trash = tr;
+  }
+  // ٣) الإحصائيات: الأعلى لكل مادة، مفيش فقدان تقدم
+  if (remote.stats && typeof remote.stats === 'object') {
+    const o = Object.assign({}, S.stats || {});
+    Object.keys(remote.stats).forEach(n => {
+      const a = o[n] || { a: 0, c: 0 }, b = remote.stats[n] || { a: 0, c: 0 };
+      o[n] = { a: Math.max(+a.a || 0, +b.a || 0), c: Math.max(+a.c || 0, +b.c || 0) };
+    });
+    next.stats = o;
+  }
+  // ٤) الخطة: إعدادات الأحدث + اتحاد اللي اتخلص
+  if (remote.plan && typeof remote.plan === 'object') {
+    const a = S.plan, b = remote.plan;
+    if (!a || typeof a !== 'object') next.plan = b;
+    else {
+      const newer = (+rts.plan || 0) > (+lts.plan || 0) ? b : a, older = newer === a ? b : a;
+      next.plan = Object.assign({}, older, newer, { done: Object.assign({}, older.done || {}, newer.done || {}), tdone: Object.assign({}, older.tdone || {}, newer.tdone || {}) });
+    }
+  }
+  // ٥) الباقي: الأحدث يفوز
+  ['gpaRows', 'style', 'spiritual'].forEach(k => {
+    if (remote[k] === undefined) return;
+    const lt = +lts[k] || 0, rt = +rts[k] || 0;
+    if (rt > lt || (lt === 0 && remote[k] !== null)) next[k] = remote[k];
+  });
+  // ٦) التطبيق
+  let changed = false;
+  Object.keys(next).forEach(k => {
+    if (JSON.stringify(S[k]) === JSON.stringify(next[k])) return;
+    S[k] = next[k]; LS.set(LSKEY[k], next[k]); changed = true;
+  });
+  const ts = Object.assign({}, lts);
+  Object.keys(rts).forEach(k => { ts[k] = Math.max(+ts[k] || 0, +rts[k] || 0); });
+  S.ts = ts; LS.set('ts', ts); LS.set('trash', S.trash || {});
+  return changed;
+}
 function schedulePush() {
   if (PREVIEW || !sb || !session) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(async () => {
-    try {
-      const data = {}; SYNCED.forEach(k => data[k] = S[k]);
-      await sb.from('user_data').upsert({ user_id: session.user.id, data, updated_at: new Date().toISOString() });
-    } catch (e) { /* المزامنة اختيارية */ }
-  }, 2000);
+  pushTimer = setTimeout(pushNow, 2000);
 }
-async function pullData() {
-  if (!sb || !session) return;
+async function pushNow() {
+  if (PREVIEW || !sb || !session) return;
   try {
-    const { data } = await sb.from('user_data').select('data,updated_at').eq('user_id', session.user.id).maybeSingle();
-    if (data && data.data && Array.isArray(data.data.sessions)) { S.sessions = mergeSessions(S.sessions, data.data.sessions); LS.set('sessions', S.sessions); }
-    if (data && data.data && Array.isArray(data.data.confused)) { const m = new Map(); S.confused.concat(data.data.confused).forEach(r => { if (r && r.id && !m.has(r.id)) m.set(r.id, r); }); S.confused = Array.from(m.values()).sort((a, b) => b.ts - a.ts).slice(0, 30); LS.set('confused', S.confused); }
-    if (data && data.data && new Date(data.updated_at).getTime() > S.updated) {
-      SYNCED.forEach(k => { if (k !== 'sessions' && k !== 'confused' && data.data[k] !== undefined) S[k] = data.data[k]; });
-      save('wrongs', 'notes', 'plan', 'stats', 'gpaRows', 'tasks'); S.updated = new Date(data.updated_at).getTime(); LS.set('updated', S.updated);
-      renderAll();
-    }
+    // بنقرا نسخة السيرفر الأول وندمجها، وبعدين بنرفع — عشان جهاز قديم ميمسحش شغل جهاز تاني
+    const { data } = await sb.from('user_data').select('data').eq('user_id', session.user.id).maybeSingle();
+    if (data && data.data && mergeRemote(data.data) && !busy) renderAll();
+    const payload = {}; SYNCED.forEach(k => { payload[k] = S[k]; });
+    await sb.from('user_data').upsert({ user_id: session.user.id, data: payload, updated_at: new Date().toISOString() });
+  } catch (e) { /* المزامنة اختيارية */ }
+}
+async function pullData(force) {
+  if (PREVIEW || !sb || !session) return;
+  const t = Date.now(); if (!force && t - pullAt < 1000) return; pullAt = t;
+  try {
+    const { data } = await sb.from('user_data').select('data').eq('user_id', session.user.id).maybeSingle();
+    if (data && data.data && mergeRemote(data.data) && !busy) renderAll();
   } catch (e) { /* تجاهل */ }
+  pullLectures();
+}
+/* ---------- محاضرات على السيرفر ---------- */
+function lecGone(e) { return !!e && (e.code === '42P01' || /does not exist|schema cache|Could not find the table/i.test(e.message || '')); }
+function pruneLecText(keep) {
+  const ids = S.lectures.slice(0, keep || 15).map(l => l.id); if (S.active) ids.push(S.active);
+  const set = new Set(ids);
+  Object.keys(S.lecText).forEach(k => { if (!set.has(k)) delete S.lecText[k]; });
+}
+async function pushLecture(l) {
+  if (PREVIEW || !sb || !session || !l || !lecSync) return;
+  try {
+    const { error } = await sb.from('user_lectures').upsert({
+      user_id: session.user.id, id: l.id, name: l.name || '', pages: l.pages || 0, chars: l.chars || 0,
+      digest: l.digest || '', text: S.lecText[l.id] || '', created_at: new Date(l.created || Date.now()).toISOString()
+    }, { onConflict: 'user_id,id' });
+    if (error) { if (lecGone(error)) lecSync = false; return; }
+    l.synced = 1; LS.set('lectures', S.lectures);
+  } catch (e) { /* تجاهل */ }
+}
+async function delLectureRemote(id) {
+  if (PREVIEW || !sb || !session || !id || !lecSync) return;
+  try { const { error } = await sb.from('user_lectures').delete().eq('user_id', session.user.id).eq('id', id); if (lecGone(error)) lecSync = false; } catch (e) { /* تجاهل */ }
+}
+async function pullLectures() {
+  if (PREVIEW || !sb || !session || !lecSync) return;
+  try {
+    const { data, error } = await sb.from('user_lectures').select('id,name,pages,chars,digest,created_at').eq('user_id', session.user.id).order('created_at', { ascending: false });
+    if (error) { if (lecGone(error)) lecSync = false; return; }
+    if (!Array.isArray(data)) return;
+    // اللي اتمسح على الجهاز ده ومكانش النت شغال وقتها: نمسحه من السيرفر دلوقتي
+    const rows = data.filter(r => { if (S.lecDel && S.lecDel[r.id]) { delLectureRemote(r.id); return false; } return true; });
+    const seen = new Set(rows.map(r => r.id));
+    let changed = false;
+    rows.forEach(r => {
+      const cur = lectureById(r.id);
+      if (!cur) {
+        S.lectures.push({ id: r.id, name: r.name || 'محاضرة', pages: r.pages || 0, chars: r.chars || 0, scanned: !r.chars, digest: r.digest || '', created: new Date(r.created_at).getTime() || Date.now(), synced: 1 });
+        changed = true;
+      } else if (!cur.synced) { cur.synced = 1; changed = true; }
+    });
+    const before = S.lectures.length;
+    S.lectures = S.lectures.filter(l => seen.has(l.id) || !l.synced);
+    if (S.lectures.length !== before) { changed = true; if (S.active && !lectureById(S.active)) S.active = null; LS.set('active', S.active); }
+    S.lectures.sort((a, b) => (b.created || 0) - (a.created || 0));
+    if (changed) { LS.set('lectures', S.lectures); pruneLecText(); LS.set('lectext', S.lecText); if (!busy) renderAll(); }
+    migrateLectures();
+  } catch (e) { /* تجاهل */ }
+}
+async function migrateLectures() {
+  if (PREVIEW || !sb || !session || !lecSync) return;
+  const todo = S.lectures.filter(l => !l.synced).slice(0, 15);
+  for (const l of todo) { await pushLecture(l); if (!lecSync) return; }
+}
+async function ensureLecText(id) {
+  if (!id) return '';
+  if (S.lecText[id]) return S.lecText[id];
+  const l = lectureById(id); if (!l) return '';
+  if (sb && session && !PREVIEW && lecSync) {
+    try {
+      const { data } = await sb.from('user_lectures').select('text').eq('user_id', session.user.id).eq('id', id).maybeSingle();
+      if (data && data.text) { S.lecText[id] = data.text; LS.set('lectext', S.lecText); }
+    } catch (e) { /* تجاهل */ }
+  }
+  return S.lecText[id] || l.digest || '';
+}
+function bindSyncWake() {
+  let last = 0;
+  const poke = () => {
+    if (document.visibilityState !== 'visible') return;
+    const t = Date.now(); if (t - last < 800) return; last = t;
+    pullData();
+  };
+  document.addEventListener('visibilitychange', poke);
+  window.addEventListener('focus', poke);
+  window.addEventListener('online', poke);
 }
 
 /* ---------- أدوات صغيرة ---------- */
@@ -567,7 +724,7 @@ function showHistory(filter) {
       const pn = el('button', 'chip' + (r.pin ? ' on' : ''), r.pin ? 'شيل التثبيت' : 'ثبّت'); pn.type = 'button';
       pn.onclick = () => { r.pin = r.pin ? 0 : 1; S.sessions = mergeSessions(S.sessions, []); save('sessions'); showHistory(); };
       const d = el('button', 'chip', 'حذف'); d.type = 'button';
-      d.onclick = () => { if (!confirm('تمسح المحادثة دي؟')) return; S.sessions = S.sessions.filter(y => y !== r); save('sessions'); if (r.id === S.curId) { S.chat = []; S.curId = null; save('chat', 'curId'); renderChat(); } showHistory(); };
+      d.onclick = () => { if (!confirm('تمسح المحادثة دي؟')) return; S.sessions = S.sessions.filter(y => y !== r); bury('sessions', r.id); save('sessions'); if (r.id === S.curId) { S.chat = []; S.curId = null; save('chat', 'curId'); renderChat(); } showHistory(); };
       row.append(t, pn, d); list.append(row);
     });
   };
@@ -619,6 +776,7 @@ function botBubble(m, idx) {
 async function answerAction(k, label, text, btn) {
   if (busy) return; busy = true; setBusy(true); if (btn) btn.disabled = true;
   const t = typing(); const lec = lectureById(S.active);
+  if (lec) await ensureLecText(lec.id);
   try {
     if (k === 'quiz') {
       const r = await api({ mode: 'quiz', count: 1, lecture_text: text.slice(0, 12000), lecture_name: lec ? lec.name : 'الشرح اللي فات' });
@@ -660,6 +818,7 @@ async function askChat(q) {
   const t = typing();
   try {
     const hist = S.chat.slice(0, -1).filter(m => !m.err && m.kind !== 'explain').slice(-6).map(m => ({ role: m.role === 'u' ? 'user' : 'model', text: m.text }));
+    await ensureLecText(S.active);
     const r = await api(Object.assign({ mode: 'chat', question: q, history: hist }, lectureContext(S.active)));
     t.remove(); const m = { role: 'b', id: uid(), text: r.answer, src: r.source }; pushChat(m); const nb = botBubble(m); chatLog().append(nb); scrollDown(); autoRead(nb);
   } catch (e) { t.remove(); chatLog().append(errBubble(e)); scrollDown(); }
@@ -695,9 +854,8 @@ async function uploadAndExplain(note) {
     t.innerHTML = '<span class="typing"><i></i><i></i><i></i></span> بلخّص وبشرح… (ممكن ياخد دقيقة)';
     const r = await api({ mode: 'explain', question: note || '', lecture_text: lec.text, lecture_name: lec.name, images: lec.images });
     const L = { id: uid(), name: r.title || lec.name, created: Date.now(), chars: lec.text.length, scanned: !lec.text, pages: lec.pages, digest: digestOf(r) };
-    S.lectures.unshift(L); S.lecText[L.id] = lec.text; S.lectures = S.lectures.slice(0, 15);
-    Object.keys(S.lecText).forEach(k => { if (!lectureById(k)) delete S.lecText[k]; });
-    save('lectures', 'lecText'); setActive(L.id);
+    S.lectures.unshift(L); S.lecText[L.id] = lec.text; S.lectures = S.lectures.slice(0, 100);
+    pruneLecText(); save('lectures', 'lecText'); setActive(L.id); pushLecture(L);
     t.remove(); const b = el('div', 'msg-b'); chatLog().append(b); renderExplain(b, r, L, false);
     pushChat({ role: 'b', kind: 'explain', ex: r, lecId: L.id }); scrollDown(); autoRead(b); renderLectures(); renderQuizHome();
     const on = $('#tabs button.on'); if (on && on.dataset.v === 'home') renderHome();
@@ -787,7 +945,7 @@ function renderExplain(box, ex, lec, all) {
         const b = el('button', 'chip', t); b.type = 'button';
         b.onclick = async () => {
           if (busy) return; busy = true; b.disabled = true; const w = el('div', 'muted', 'ثانية واحدة…'); extra.append(w);
-          try { const r = await api(Object.assign({ mode: 'reexplain', choice: k, step: { title: s.title, body: s.body } }, lectureContext(lec.id)));
+          try { await ensureLecText(lec.id); const r = await api(Object.assign({ mode: 'reexplain', choice: k, step: { title: s.title, body: s.body } }, lectureContext(lec.id)));
             w.remove(); const n = el('div', 'note', '<b>' + esc(t) + '</b>' + md(r.body) + eqHtml(r.equation) + flowHtml(r.diagram)); extra.append(n); scrollDown();
           } catch (e) { w.remove(); extra.append(el('div', 'warn', esc(e.message))); }
           busy = false; b.disabled = false;
@@ -828,7 +986,7 @@ function quizPdf(qs, title, score) {
 
 /* ---------- مؤقت بومودورو ---------- */
 const POMO = { work: 25, short: 5, long: 15 };
-const pomo = { mode: 'work', left: POMO.work * 60, end: 0, run: false, count: LS.get('pomoDay', { d: '', n: 0 }), tick: null, ui: null };
+const pomo = { mode: 'work', left: POMO.work * 60, end: 0, run: false, count: LS.get('pomoDay', { d: '', n: 0 }), tick: null };
 function pomoToday() { const t = ymd(new Date()); if (pomo.count.d !== t) pomo.count = { d: t, n: 0 }; return pomo.count; }
 function pomoBeep() { try { const C = window.AudioContext || window.webkitAudioContext; const c = new C(); [0, 0.25, 0.5].forEach(t => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(c.destination); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.15); }); } catch (e) {} if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
 function pomoNext() {
@@ -841,14 +999,18 @@ function pomoStep() {
   pomoPaint();
 }
 function pomoPaint() {
-  if (!pomo.ui || !pomo.ui.box.isConnected) return;
   const m = String(Math.floor(pomo.left / 60)).padStart(2, '0'), s = String(pomo.left % 60).padStart(2, '0');
-  const u = pomo.ui; u.time.textContent = m + ':' + s;
-  u.mode.textContent = pomo.mode === 'work' ? 'وقت التركيز' : pomo.mode === 'short' ? 'راحة قصيرة' : 'راحة طويلة';
-  u.go.textContent = pomo.run ? 'إيقاف مؤقت' : 'ابدأ';
-  u.cnt.textContent = 'جلسات النهارده: ' + pomoToday().n;
-  u.bar.style.width = Math.round(100 * (1 - pomo.left / (POMO[pomo.mode] * 60))) + '%';
-  u.box.className = 'card pomo ' + pomo.mode;
+  const label = pomo.mode === 'work' ? 'وقت التركيز' : pomo.mode === 'short' ? 'راحة قصيرة' : 'راحة طويلة';
+  const pct = Math.round(100 * (1 - pomo.left / (POMO[pomo.mode] * 60))) + '%';
+  $$('.card.pomo').forEach(box => {
+    const time = $('.pomo-time', box), mode = $('.pomo-mode', box), go1 = $('.row-btns .chip', box), cnt = $('.pomo-cnt', box), bar = $('.bar i', box);
+    if (!time || !mode || !go1) return;
+    time.textContent = m + ':' + s; mode.textContent = label;
+    go1.textContent = pomo.run ? 'إيقاف مؤقت' : 'ابدأ';
+    if (cnt) cnt.textContent = 'جلسات النهارده: ' + pomoToday().n;
+    if (bar) bar.style.width = pct;
+    box.className = 'card pomo ' + pomo.mode;
+  });
 }
 function pomoCard() {
   const c = el('div', 'card pomo');
@@ -861,7 +1023,6 @@ function pomoCard() {
   rs.onclick = () => { pomo.run = false; pomo.left = POMO[pomo.mode] * 60; pomoPaint(); };
   sk.onclick = () => { pomo.mode = pomo.mode === 'work' ? 'short' : 'work'; pomo.run = false; pomo.left = POMO[pomo.mode] * 60; pomoPaint(); };
   row.append(go1, rs, sk); c.append(row);
-  pomo.ui = { box: c, time: $('.pomo-time', c), mode: $('.pomo-mode', c), go: go1, cnt: $('.pomo-cnt', c), bar: $('.bar i', c) };
   if (!pomo.tick) pomo.tick = setInterval(pomoStep, 500);
   pomoPaint(); return c;
 }
@@ -960,7 +1121,6 @@ function renderQuizHome() {
     const e = el('div', 'end'); e.append(b); d.append(e); c2.append(d);
   });
   main.append(c2);
-  side.append(pomoCard());
   const tip = el('div', 'card');
   tip.innerHTML = cardHead('target', 'قبل ما تبدأ', 'من تجربتك') + '<div class="note">٨ أسئلة على ٤ اختيارات أحسن من ١٢: بتخلص في ٥ دقايق، والشرح بييجي بعد كل إجابة.</div>';
   side.append(tip);
@@ -969,7 +1129,7 @@ function renderQuizHome() {
 async function startQuiz(lecId, count) {
   const l = lectureById(lecId); if (!l) { toast('اختار محاضرة'); return; }
   const box = $('#quizBox'); box.innerHTML = ''; const w = el('div', 'card', '<span class="typing"><i></i><i></i><i></i></span> بعمل الأسئلة…'); box.append(w);
-  try { const r = await api(Object.assign({ mode: 'quiz', count: count || 8 }, lectureContext(lecId)));
+  try { await ensureLecText(lecId); const r = await api(Object.assign({ mode: 'quiz', count: count || 8 }, lectureContext(lecId)));
     quiz = { qs: r.questions.map(q => Object.assign(q, { lecture: l.name })), i: 0, score: 0, title: l.name, review: false }; runQuiz();
   } catch (e) { box.innerHTML = ''; box.append(el('div', 'card', '<div class="warn">' + esc(e.message) + '</div>')); const b = el('button', 'btn sec', 'رجوع'); b.onclick = () => { quiz = null; renderQuizHome(); }; box.append(b); }
 }
@@ -996,7 +1156,7 @@ function runQuiz() {
     const b = el('button', 'opt'); b.type = 'button'; b.innerHTML = '<span class="optm">' + 'ABCDEFGH'[k] + '</span><span class="optt">' + inline(o, []) + '</span>';
     b.onclick = () => { if (done) return; done = true; const ok = k === q.answer; $$('.opt', c).forEach((x, j) => { x.disabled = true; if (j === q.answer) x.classList.add('ok'); else if (j === k) x.classList.add('no'); });
       if (ok) quiz.score++;
-      if (quiz.review) { const w = S.wrongs.find(x => x.id === q.wid); if (w) { if (ok) { w.box++; if (w.box >= BOX_DAYS.length) S.wrongs = S.wrongs.filter(x => x !== w); else w.due = Date.now() + BOX_DAYS[w.box] * DAY; } else { w.count++; w.box = 0; w.due = Date.now() + 2 * DAY; } save('wrongs'); } }
+      if (quiz.review) { const w = S.wrongs.find(x => x.id === q.wid); if (w) { if (ok) { w.box++; if (w.box >= BOX_DAYS.length) { bury('wrongs', w.id); S.wrongs = S.wrongs.filter(x => x !== w); } else w.due = Date.now() + BOX_DAYS[w.box] * DAY; } else { w.count++; w.box = 0; w.due = Date.now() + 2 * DAY; } save('wrongs'); } }
       else { bumpStat(q.lecture, ok); if (!ok) addWrong(q); }
       fb.innerHTML = '<div class="note">' + (ok ? '<b>صح ✓</b> ' : '<b>غلط ✗</b> ') + md(q.explanation) + (ok || quiz.review ? '' : '<span class="tag">اتحفظ في أسئلتي الغلط</span>') + (ok && quiz.review && !S.wrongs.find(x => x.id === q.wid) ? '<span class="tag">اتقنته وشلته من القائمة 👏</span>' : '') + '</div>'; next.hidden = false; };
     c.append(b);
@@ -1062,7 +1222,6 @@ function renderPlan() {
     save('plan'); showPlan(out); renderTodayPlan(); renderPlanSide(); renderChatSide();
   };
   c.append(b); main.append(c, out);
-  side.append(pomoCard());
   const prog = el('div', 'card'); prog.id = 'planProg'; side.append(prog);
   box.append(twoCol(main, side));
   if (S.plan && planSubjects(S.plan).length) showPlan(out);
@@ -1162,15 +1321,15 @@ function renderTools() {
 function renderNotes() {
   const b = $('#notesList'); if (!b) return; b.innerHTML = '';
   if (!S.notes.length) { b.append(el('div', 'muted', 'اضغط «حفظ في ملاحظاتي» تحت أي رد وهيظهر هنا.')); return; }
-  S.notes.forEach(n => { const d = el('div', 'note'); d.textContent = n.text; const c = el('div', 'row-btns'); const cp = el('button', 'chip', 'نسخ'); cp.onclick = () => copyText(n.text); const rm = el('button', 'chip', 'حذف'); rm.onclick = () => { S.notes = S.notes.filter(x => x !== n); save('notes'); renderNotes(); }; c.append(cp, rm); d.append(c); b.append(d); });
+  S.notes.forEach(n => { const d = el('div', 'note'); d.textContent = n.text; const c = el('div', 'row-btns'); const cp = el('button', 'chip', 'نسخ'); cp.onclick = () => copyText(n.text); const rm = el('button', 'chip', 'حذف'); rm.onclick = () => { S.notes = S.notes.filter(x => x !== n); bury('notes', n.id); save('notes'); renderNotes(); }; c.append(cp, rm); d.append(c); b.append(d); });
 }
 function renderLectures() {
   const b = $('#lecList'); if (!b) return; b.innerHTML = '';
-  if (!S.lectures.length) { b.append(el('div', 'muted', 'ارفع محاضرة من الشات وهتتحفظ هنا على جهازك.')); return; }
+  if (!S.lectures.length) { b.append(el('div', 'muted', 'ارفع محاضرة من الشات وهتتحفظ في حسابك وتظهر على أي جهاز تدخل منه.')); return; }
   S.lectures.forEach(l => { const d = el('div', 'row'); d.style.flexWrap = 'wrap'; d.innerHTML = '<div><b>' + esc(l.name) + '</b><div class="muted">' + (l.pages ? l.pages + ' صفحة · ' : '') + (l.scanned ? 'ملف مصوّر (الشات بيعتمد على الملخص)' : Math.round(l.chars / 1000) + ' ألف حرف') + '</div></div>';
     const c = el('div', 'row-btns'); const a = el('button', 'chip' + (S.active === l.id ? ' on' : ''), S.active === l.id ? 'نشطة' : 'خليها نشطة في الشات'); a.onclick = () => { setActive(S.active === l.id ? null : l.id); renderLectures(); };
     const q = el('button', 'chip', 'اختبار'); q.onclick = () => { go('quiz'); startQuiz(l.id, 8); };
-    const x = el('button', 'chip', 'حذف'); x.onclick = () => { if (!confirm('تمسح المحاضرة؟')) return; S.lectures = S.lectures.filter(y => y !== l); delete S.lecText[l.id]; if (S.active === l.id) S.active = null; save('lectures', 'lecText', 'active'); renderLectures(); renderPending(); renderQuizHome(); };
+    const x = el('button', 'chip', 'حذف'); x.onclick = () => { if (!confirm('تمسح المحاضرة؟')) return; S.lectures = S.lectures.filter(y => y !== l); delete S.lecText[l.id]; if (S.active === l.id) S.active = null; S.lecDel[l.id] = Date.now(); LS.set('lecDel', S.lecDel); save('lectures', 'lecText', 'active'); delLectureRemote(l.id); renderLectures(); renderPending(); renderQuizHome(); };
     c.append(a, q, x); d.append(c); b.append(d); });
 }
 
@@ -1261,7 +1420,6 @@ function renderChatCtx() {
 }
 function renderChatSide() {
   const side = $('#chatSide'); if (!side) return; side.innerHTML = '';
-  side.append(pomoCard());
   const today = el('div', 'card');
   today.innerHTML = cardHead('cal', 'خطة النهاردة', 'من خطة المذاكرة');
   let line = '';
@@ -1281,7 +1439,7 @@ function renderLec() {
   const box = $('#lecBox'); if (!box) return; box.innerHTML = '';
   const main = el('div', 'col main'), side = el('div', 'col side');
   const c = el('div', 'card');
-  c.innerHTML = cardHead('doc', 'محاضراتي', S.lectures.length ? S.lectures.length + ' ' + arPlural(S.lectures.length, ['محاضرة محفوظة','محاضرتين محفوظتين','محاضرات محفوظة','محاضرة محفوظة']) + ' على جهازك' : 'لسه مفيش محاضرات');
+  c.innerHTML = cardHead('doc', 'محاضراتي', S.lectures.length ? S.lectures.length + ' ' + arPlural(S.lectures.length, ['محاضرة محفوظة','محاضرتين محفوظتين','محاضرات محفوظة','محاضرة محفوظة']) + ' في حسابك' : 'لسه مفيش محاضرات');
   const list = el('div'); list.id = 'lecList'; c.append(list); main.append(c);
   const drop = el('div', 'card');
   drop.innerHTML = '<div class="drop"><div class="di">' + uiIco('cloud') + '</div><b>ارفع محاضرة</b><span>PDF أو صورة أو TXT — تقدر ترفع كذا ملف مع بعض، من غير حد يومي.</span></div>';
@@ -1337,7 +1495,7 @@ function renderHard() {
     const b1 = el('button', 'btn p', due.length ? 'راجع الجاهز دلوقتي (' + due.length + ')' : 'راجع كل الأسئلة الغلط');
     b1.onclick = () => startReview(due.length ? due : S.wrongs.slice());
     const b2 = el('button', 'btn', 'مسح كل الأسئلة');
-    b2.onclick = () => { if (confirm('تمسح كل الأسئلة الغلط؟')) { S.wrongs = []; save('wrongs'); renderHard(); renderChatSide(); } };
+    b2.onclick = () => { if (confirm('تمسح كل الأسئلة الغلط؟')) { S.wrongs.forEach(w => bury('wrongs', w.id)); S.wrongs = []; save('wrongs'); renderHard(); renderChatSide(); } };
     r.append(b1, b2); c.append(r);
   }
   main.append(c);
@@ -1457,11 +1615,14 @@ function renderSettings() {
   kc.querySelector('#keyGo').onclick = () => { closeAppSettings(); go('key'); };
   box.append(kc);
   const data = el('div', 'card');
-  data.innerHTML = cardHead('info', 'البيانات على جهازك', 'مش على سيرفر') +
+  data.innerHTML = cardHead('info', 'بياناتك', DEMO ? 'محفوظة على جهازك' : 'على حسابك · بتتزامن بين الأجهزة') +
     '<div class="krow"><span>محاضراتي</span><span class="end">' + S.lectures.length + '</span></div>' +
     '<div class="krow"><span>ملاحظاتي</span><span class="end">' + S.notes.length + '</span></div>' +
     '<div class="krow"><span>أسئلة محفوظة</span><span class="end">' + S.wrongs.length + '</span></div>' +
-    '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>';
+    '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>'
+    + '<div class="muted" style="font-size:11.6px;margin-top:9px;line-height:1.7">'
+    + (DEMO ? 'من غير حساب: البيانات على الجهاز ده بس.' : 'المحاضرات والمهام والملاحظات والخطة بتتزامن مع حسابك، فأي جهاز تدخل منه بتلاقيها. مفتاح Gemini بيتحفظ على الجهاز بس.')
+    + '</div>';
   box.append(data);
   const about = el('div', 'card');
   about.innerHTML = cardHead('book', 'عن وردة', 'جامعة حورس') +
@@ -1588,6 +1749,7 @@ function renderHome() {
     c3.append(bq);
   }
   wrap.append(c3);
+  wrap.append(pomoCard());
   box.append(wrap);
 }
 function go(v, anchor) {
@@ -1684,7 +1846,7 @@ function tkAdd(text, cat, date) {
   S.tasks.push({ id: uid(), text: text.slice(0, 160), cat: cat || 'personal', date: date || ymd(new Date()), done: 0, doneAt: 0, created: Date.now() });
   save('tasks'); return true;
 }
-function tkDel(id) { S.tasks = (S.tasks || []).filter(t => t.id !== id); save('tasks'); }
+function tkDel(id) { S.tasks = (S.tasks || []).filter(t => t.id !== id); bury('tasks', id); save('tasks'); }
 function tkToggle(t, date) {
   if (t.kind === 'plan') { setPlanTask(date, t.key, !t.done); return; }
   const x = (S.tasks || []).filter(y => y.id === t.id)[0]; if (!x) return;
@@ -1973,6 +2135,7 @@ function init() {
   renderQuick(); setupMic();
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
+  bindSyncWake();
   bind('#settingsBtn', () => openAppSettings());
   bindStudyPanel(); bindAppSettings();
   bind('#keyBtn', () => go('key'));
@@ -1991,6 +2154,6 @@ function init() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (DEMO) console.info('وردة: وضع تجريبي. ضيف بيانات Supabase في config.js.');
 }
-window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings, speakClean, ttsVoice }; // للاختبار
+window.__warda = { buildPlan, md, gradeOf, S, go, openAppSettings, closeAppSettings, speakClean, ttsVoice, mergeRemote, pullData, pushNow, ensureLecText, pullLectures, pomo }; // للاختبار
 init();
 })();
