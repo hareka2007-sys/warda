@@ -1361,13 +1361,21 @@ function setupSettingsTab() {
   const wrap = view.querySelector('.ms-wrap') || view;
   // تاب المفتاح بيتشال من الصف، وتاب الإعدادات بياخد اسمه الجديد
   const kt = $('#tabs button[data-v="key"]'); if (kt) kt.remove();
-  const st = $('#tabs button[data-v="settings"]'); if (st) { const sp = st.querySelector('span'); if (sp) sp.textContent = 'الإعدادات'; }
+  const st = $('#tabs button[data-v="settings"]'); if (st) st.remove();   // الإعدادات من فوق بس
   const kv = $('#v-key'); if (kv) kv.remove();   // المحتوى انتقل جوه الإعدادات
   wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '16px';
+  if (!$('#setApp')) {
+    const p = el('div'); p.id = 'setApp';
+    p.innerHTML = '<div id="setAppHead"></div><div id="setAppBody"></div>';
+    wrap.insertBefore(p, wrap.firstChild);
+  }
+  // مفتاح الوضع الداكن مكانه بقى في قسم «التطبيق»، فبنشيل الصف المكرر من إعدادات المذاكرة
+  const dkRow = $('#msDark'); if (dkRow) { const r = dkRow.closest ? dkRow.closest('.ms-row') : null; if (r) r.remove(); }
   if (!$('#setAcc')) {
     const a = el('div'); a.id = 'setAcc';
     a.innerHTML = '<div id="setAccHead"></div><div id="setAccBody"></div>';
-    wrap.insertBefore(a, wrap.firstChild);
+    const ap = $('#setApp');
+    wrap.insertBefore(a, ap ? ap.nextSibling : wrap.firstChild);
   }
   if (!$('#setKey')) {
     const k = el('div'); k.id = 'setKey';
@@ -1378,7 +1386,20 @@ function setupSettingsTab() {
 }
 function renderSettingsTab() {
   const ah = $('#setAccHead'), ab = $('#setAccBody'), kh = $('#setKeyHead'), kb = $('#setKeyBody');
+  const ph = $('#setAppHead'), pb = $('#setAppBody');
   if (!ah || !ab || !kh || !kb) return;
+  if (ph && pb) {
+    const dark = S.theme === 'dark';
+    ph.innerHTML = setHead('gear', 'التطبيق', 'المظهر والسجل');
+    pb.innerHTML = '<div class="card">'
+      + '<div class="item"><span class="ic pink">' + uiIco('moon') + '</span><div class="t"><b>الوضع الليلي</b><span>مريح للعين بالليل</span></div>'
+      + '<div class="end"><button class="sw' + (dark ? ' on' : '') + '" id="setDark" type="button" role="switch" aria-label="الوضع الليلي" aria-checked="' + (dark ? 'true' : 'false') + '"><i></i></button></div></div>'
+      + '<div class="item"><span class="ic pink">' + uiIco('clock') + '</span><div class="t"><b>السجل</b><span>' + arNum(S.sessions.length) + ' ' + arPlural(S.sessions.length, ['محادثة محفوظة', 'محادثتين محفوظتين', 'محادثات محفوظة', 'محادثة محفوظة']) + '</span></div>'
+      + '<div class="end"><button class="btn" id="setHist" type="button">افتح السجل</button></div></div>'
+      + '</div>';
+    const dk = $('#setDark'); if (dk) dk.onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); renderSettingsTab(); syncStudyPanel(); };
+    const hs = $('#setHist'); if (hs) hs.onclick = () => showHistory();
+  }
   const mail = DEMO ? 'وضع تجريبي (من غير حساب)' : (session && session.user ? session.user.email : 'مش داخل بحساب');
   ah.innerHTML = setHead('user', 'الحساب والمزامنة', DEMO ? 'من غير سيرفر' : 'بياناتك على حسابك وبتتزامن بين أجهزتك');
   ab.innerHTML = '<div class="card">'
@@ -1397,20 +1418,12 @@ function renderSettingsTab() {
   kh.innerHTML = setHead('key', 'المفتاح', 'بيتشغّل الشات والاختبار، ومحفوظ على جهازك');
   renderKey(kb);
 }
-function setupMobileHeader() {
-  // الهيدر على الموبايل: نفس زراير اللاب كلها، بس على سطرين عشان يفضل مقروء
+function setupHeader() {
+  // الهيدر فيه زرار الإعدادات بس. ارفع محاضرة بقى في تاب محاضراتي، والسجل والوضع الليلي جوه الإعدادات
+  ['uploadBtn', 'historyBtn', 'themeBtn', 'keyBtn'].forEach(id => { const b = document.getElementById(id); if (b) b.remove(); });
   const st = document.createElement('style');
-  st.id = 'warda-mobile-head';
-  st.textContent = '@media (max-width:767px){'
-    + '.topbar-in{height:auto;flex-wrap:wrap;padding:7px 12px;row-gap:7px;column-gap:7px}'
-    + '.topbar-in .grow{display:none}'
-    + '.topbar-in .brand{order:1;flex:1 1 auto;min-width:0;margin-inline-end:2px}'
-    + '.brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
-    + '.tbtn#settingsBtn,.tbtn#historyBtn{display:inline-flex}'
-    + '.tbtn#settingsBtn{order:2}.tbtn#themeBtn{order:3}.tbtn#historyBtn{order:4}'
-    + '.tbtn#uploadBtn{order:5;flex:1 1 auto}.tbtn#keyBtn{order:6}'
-    + '.tbtn#settingsBtn,.tbtn#historyBtn{padding:0 9px;font-size:11.6px}'
-    + '}';
+  st.id = 'warda-head';
+  st.textContent = '@media (max-width:767px){.tbtn#settingsBtn{display:inline-flex}}';
   document.head.appendChild(st);
 }
 function lecSyncLine() {
@@ -2215,7 +2228,7 @@ function init() {
   const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
   bindSyncWake();
   bind('#settingsBtn', goSettings);
-  setupSettingsTab(); renderSettingsTab(); setupMobileHeader();
+  setupSettingsTab(); setupHeader(); renderSettingsTab();
   bindStudyPanel(); bindAppSettings();
   bind('#keyBtn', goKey);
   bind('#historyBtn', () => showHistory());
@@ -2223,7 +2236,7 @@ function init() {
   bind('#startBtn', () => { go('chat'); $('#chatIn').focus(); });
   bind('#bannerX', () => { $('#banner').hidden = true; LS.set('bannerOff', 1); });
   if (LS.get('bannerOff', 0)) $('#banner').hidden = true;
-  $('#themeBtn').onclick = () => { S.theme = S.theme === 'dark' ? 'mix' : 'dark'; save('theme'); applyTheme(); };
+  // الوضع الليلي بقى في تاب الإعدادات → قسم التطبيق
   const input = $('#chatIn'); const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
   input.oninput = grow; input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chatForm').requestSubmit(); } };
   $('#fileIn').onchange = e => { const fs = Array.from(e.target.files); e.target.value = ''; if (!fs.length) return; pendingFiles = pendingFiles.concat(fs).slice(0, 10); renderPending(); if (busy) { toast('استنى ثانية، لسه بنشتغل على اللي قبله'); return; } uploadAndExplain(''); };
