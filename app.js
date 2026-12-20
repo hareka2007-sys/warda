@@ -614,7 +614,7 @@ async function api(body) {
 }
 function errBubble(e) {
   const b = el('div', 'msg-b err', esc(e.message));
-  if (e.code === 'no_key' || e.code === 'bad_key') { const c = el('div', 'row-btns'); const bt = el('button', 'chip p', 'افتح تبويب المفتاح'); bt.onclick = () => go('key'); c.append(bt); b.append(c); }
+  if (e.code === 'no_key' || e.code === 'bad_key') { const c = el('div', 'row-btns'); const bt = el('button', 'chip p', 'افتح المفتاح'); bt.onclick = () => goKey(); c.append(bt); b.append(c); }
   return b;
 }
 
@@ -1334,8 +1334,8 @@ function renderLectures() {
 }
 
 /* ---------- المفتاح ---------- */
-function renderKey() {
-  const box = $('#keyBox'); box.innerHTML = ''; const has = !!LS.get('key', '');
+function renderKey(host) {
+  const box = host || $('#keyBox'); if (!box) return; box.innerHTML = ''; const has = !!LS.get('key', '');
   const g = el('div', 'card guide'); g.innerHTML = '<h3>🔑 إزاي تجيب مفتاح Gemini مجانًا (دقيقتين)</h3>'
     + '<div class="stepn"><i>1</i><div>افتح <a href="' + GEMINI_URL + '" target="_blank" rel="noopener noreferrer" class="en">aistudio.google.com/apikey</a> وسجّل دخول بحساب جوجل بتاعك.</div></div>'
     + '<div class="stepn"><i>2</i><div>لو ظهرتلك شروط الاستخدام (<span class="en">Terms of Service</span>) وافق عليها.</div></div>'
@@ -1355,6 +1355,76 @@ function renderKey() {
   box.append(g, k, w); upgradeHeads(box);
 }
 
+
+/* ---------- تاب الإعدادات: الحساب والمزامنة + المفتاح + إعدادات المذاكرة ---------- */
+function setHead(icon, title, sub) {
+  return '<div class="chead"><span class="chip-i">' + uiIco(icon) + '</span><div class="ct"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></div></div>';
+}
+function setupSettingsTab() {
+  const view = $('#v-settings'); if (!view) return;
+  const wrap = view.querySelector('.ms-wrap') || view;
+  // تاب المفتاح بيتشال من الصف، وتاب الإعدادات بياخد اسمه الجديد
+  const kt = $('#tabs button[data-v="key"]'); if (kt) kt.remove();
+  const st = $('#tabs button[data-v="settings"]'); if (st) { const sp = st.querySelector('span'); if (sp) sp.textContent = 'الإعدادات'; }
+  const kv = $('#v-key'); if (kv) kv.remove();   // المحتوى انتقل جوه الإعدادات
+  wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '16px';
+  if (!$('#setAcc')) {
+    const a = el('div'); a.id = 'setAcc';
+    a.innerHTML = '<div id="setAccHead"></div><div id="setAccBody"></div>';
+    wrap.insertBefore(a, wrap.firstChild);
+  }
+  if (!$('#setKey')) {
+    const k = el('div'); k.id = 'setKey';
+    k.innerHTML = '<div id="setKeyHead"></div><div id="setKeyBody"></div>';
+    const acc = $('#setAcc'); wrap.insertBefore(k, acc ? acc.nextSibling : wrap.firstChild);
+  }
+  const kb = $('#setKeyBody'); if (kb) { kb.style.display = 'flex'; kb.style.flexDirection = 'column'; kb.style.gap = '14px'; }
+}
+function renderSettingsTab() {
+  const ah = $('#setAccHead'), ab = $('#setAccBody'), kh = $('#setKeyHead'), kb = $('#setKeyBody');
+  if (!ah || !ab || !kh || !kb) return;
+  const mail = DEMO ? 'وضع تجريبي (من غير حساب)' : (session && session.user ? session.user.email : 'مش داخل بحساب');
+  ah.innerHTML = setHead('user', 'الحساب والمزامنة', DEMO ? 'من غير سيرفر' : 'بياناتك على حسابك وبتتزامن بين أجهزتك');
+  ab.innerHTML = '<div class="card">'
+    + '<div class="item"><span class="ic pink">' + uiIco('user') + '</span><div class="t"><b dir="ltr" style="text-align:right">' + esc(mail) + '</b><span>طلبة هندسة · ليفل زيرو</span></div>'
+    + '<div class="end"><button class="btn" id="setOut" type="button">تسجيل الخروج</button></div></div>'
+    + '<div class="krow"><span>محاضراتي</span><span class="end">' + S.lectures.length + '</span></div>'
+    + '<div class="krow"><span>ملاحظاتي</span><span class="end">' + S.notes.length + '</span></div>'
+    + '<div class="krow"><span>أسئلة محفوظة</span><span class="end">' + S.wrongs.length + '</span></div>'
+    + '<div class="krow"><span>محادثات في السجل</span><span class="end">' + S.sessions.length + '</span></div>'
+    + '<div class="muted" style="font-size:11.6px;margin-top:9px;line-height:1.7">'
+    + (DEMO ? 'من غير حساب: البيانات على الجهاز ده بس.' : 'المحاضرات والمهام والملاحظات والخطة بتتزامن مع حسابك، فأي جهاز تدخل منه بتلاقيها. مفتاح Gemini بيتحفظ على الجهاز بس.')
+    + '</div></div>';
+  const ob = $('#setOut');
+  if (ob) { ob.onclick = async () => { if (sb) { await sb.auth.signOut(); } else toast('مفيش حساب في الوضع التجريبي'); }; if (DEMO) ob.hidden = true; }
+  kh.innerHTML = setHead('key', 'المفتاح', 'بيتشغّل الشات والاختبار، ومحفوظ على جهازك');
+  renderKey(kb);
+}
+function setupMobileHeader() {
+  // الهيدر على الموبايل: نفس زراير اللاب كلها، بس على سطرين عشان يفضل مقروء
+  const st = document.createElement('style');
+  st.id = 'warda-mobile-head';
+  st.textContent = '@media (max-width:767px){'
+    + '.topbar-in{height:auto;flex-wrap:wrap;padding:7px 12px;row-gap:7px;column-gap:7px}'
+    + '.topbar-in .grow{display:none}'
+    + '.topbar-in .brand{order:1;flex:1 1 auto;min-width:0;margin-inline-end:2px}'
+    + '.brand b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    + '.tbtn#settingsBtn,.tbtn#historyBtn{display:inline-flex}'
+    + '.tbtn#settingsBtn{order:2}.tbtn#themeBtn{order:3}.tbtn#historyBtn{order:4}'
+    + '.tbtn#uploadBtn{order:5;flex:1 1 auto}.tbtn#keyBtn{order:6}'
+    + '.tbtn#settingsBtn,.tbtn#historyBtn{padding:0 9px;font-size:11.6px}'
+    + '}';
+  document.head.appendChild(st);
+}
+function goSettings() {
+  go('settings');
+  const v = $('#v-settings'); if (v) v.scrollTop = 0;
+}
+function goKey() {
+  go('settings');
+  const k = $('#setKey');
+  if (k && k.scrollIntoView) { try { k.scrollIntoView({ block: 'start' }); } catch (e) {} }
+}
 
 /* ---------- واجهة الشكل الجديد ---------- */
 const UI_ICONS = {
@@ -1572,7 +1642,7 @@ function bindStudyPanel() {
     if (!ttsVoice()) { toast('مفيش صوت عربي على الجهاز — نزّل صوت عربي من إعدادات الجهاز'); return; }
     toast('القراءة التلقائية اتشغلت');
   };
-  const kb = $('#msKey', root); if (kb) kb.onclick = () => go('key');
+  const kb = $('#msKey', root); if (kb) kb.onclick = () => goKey();
   const sv = $('#msSave', root); if (sv) sv.onclick = () => { save('style', 'spiritual', 'theme', 'autoRead'); go('chat'); toast('اتحفظ ✓'); };
   const ap = $('#msApp', root); if (ap) ap.onclick = () => openAppSettings();
 }
@@ -1612,7 +1682,7 @@ function renderSettings() {
   kc.innerHTML = cardHead('key', 'المفتاح', 'بيتشغّل الشات والاختبار') +
     '<div class="item"><span class="ic">' + uiIco('key') + '</span><div class="t"><b>' + (hasKey ? 'المفتاح محفوظ على جهازك ✓' : 'لسه مفيش مفتاح') + '</b><span>Gemini · مجاني</span></div>' +
     '<div class="end"><button class="btn" id="keyGo">' + (hasKey ? 'تغيير المفتاح' : 'ضيف مفتاح') + '</button></div></div>';
-  kc.querySelector('#keyGo').onclick = () => { closeAppSettings(); go('key'); };
+  kc.querySelector('#keyGo').onclick = () => { closeAppSettings(); goKey(); };
   box.append(kc);
   const data = el('div', 'card');
   data.innerHTML = cardHead('info', 'بياناتك', DEMO ? 'محفوظة على جهازك' : 'على حسابك · بتتزامن بين الأجهزة') +
@@ -1766,7 +1836,7 @@ function go(v, anchor) {
   if (v === 'stats') renderStats();
   if (v === 'tools') renderTools();
   if (v === 'key') renderKey();
-  if (v === 'settings') syncStudyPanel();
+  if (v === 'settings') { syncStudyPanel(); renderSettingsTab(); }
   if (anchor) { const t = $('#t-' + anchor); if (t) setTimeout(() => t.scrollIntoView({ block: 'start' }), 30); }
 }
 function applyTheme() { document.body.classList.toggle('dark', S.theme === 'dark'); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = '#2b1f4d'; }
@@ -2136,9 +2206,10 @@ function init() {
   $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   const bind = (sel, fn) => { const n = $(sel); if (n) n.onclick = fn; };
   bindSyncWake();
-  bind('#settingsBtn', () => openAppSettings());
+  bind('#settingsBtn', goSettings);
+  setupSettingsTab(); renderSettingsTab(); setupMobileHeader();
   bindStudyPanel(); bindAppSettings();
-  bind('#keyBtn', () => go('key'));
+  bind('#keyBtn', goKey);
   bind('#historyBtn', () => showHistory());
   bind('#uploadBtn', () => $('#fileIn').click());
   bind('#startBtn', () => { go('chat'); $('#chatIn').focus(); });
