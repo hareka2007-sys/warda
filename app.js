@@ -886,28 +886,8 @@ function renderPending() {
   renderChatCtx();
 }
 function renderQuick() {
-  const q = $('#quick'); q.innerHTML = '';
-  const A = t => () => askChat(t);
-  [['🕘 السجل', () => showHistory()], ['＋ محادثة جديدة', newChat],
-   ['حوّل نسبتي لتقدير', () => go('tools', 'conv')], ['احسب GPA', () => go('tools', 'gpa')],
-   ['إيه بيتفتح بعد Physics 1؟', A('إيه المواد اللي بتتفتح بعد ما أنجح في Physics 1؟')],
-   ['Physics 1 و 2', A('عرفني بمادتي Physics 1 و Physics 2: الساعات والمتطلب السابق.')],
-   ['Mathematics 1 و 2', A('عرفني بمادتي Mathematics 1 و Mathematics 2: الساعات والمتطلب السابق.')],
-   ['Mechanics 1 و 2', A('عرفني بمادتي Mechanics 1 و Mechanics 2: الساعات والمتطلب السابق.')],
-   ['Chemistry', A('عرفني بمادة Engineering Chemistry: الساعات وفي أي فصل.')],
-   ['Computer Skills', A('عرفني بمادة Computer Skills: الساعات وفي أي فصل.')],
-   ['Engineering Drawing', A('عرفني بمادة Engineering Drawing & Projection: الساعات وفي أي فصل.')],
-   ['English', A('عرفني بمادة English Language: الساعات وفي أي فصل.')],
-   ['History of Engineering', A('عرفني بمادة History of Engineering & Technology: الساعات وفي أي فصل.')],
-   ['Manufacturing', A('عرفني بمادة Principles of Manufacturing Engineering: الساعات وفي أي فصل.')],
-   ['Water & Energy', A('عرفني بمادة Water, Energy & Climate Change Issues: الساعات وفي أي فصل.')],
-   ['Human Rights', A('عرفني بمادة Human Rights: الساعات وفي أي فصل.')],
-   ['مواد الترم الأول', A('إيه مواد الفصل الأول في ليفل 0 وساعات كل مادة؟')],
-   ['مواد الترم التاني', A('إيه مواد الفصل التاني في ليفل 0 وساعات كل مادة؟')],
-   ['الحضور والغياب', A('إيه قواعد الحضور والغياب في اللائحة؟')],
-   ['النجاح والرسوب', A('إيه درجة النجاح في المادة، وإيه اللي بيحصل لو رسبت؟')],
-   ['حد أقصى للساعات', A('إيه الحد الأقصى للساعات اللي أقدر أسجلها في الترم؟')]]
-    .forEach(([t, f]) => { const b = el('button', 'chip', esc(t)); b.type = 'button'; b.onclick = f; q.append(b); });
+  // شرايط الأسئلة السريعة اتشالت من شاشة الشات (كانت بتزحمها) — مفيش صف شرايط تاني
+  const q = $('#quick'); if (q) q.remove();
 }
 function clearChat() { newChat(); }
 
@@ -1298,7 +1278,7 @@ function renderTools() {
   // متطلبات
   const c2 = el('div', 'card'); c2.id = 't-pre'; c2.innerHTML = '<h3>مستكشف المتطلبات السابقة</h3><label class="f">اختار مادة</label>';
   const sel = el('select'); sel.id = 'preSel'; for (let l = 0; l <= 4; l++) { const g = el('optgroup'); g.label = 'ليفل ' + l + (l ? ' (من صورة، راجع الجدول الرسمي)' : ''); HUE.courses.filter(c => c.level === l).forEach(c => { const o = el('option', null, esc(c.code + ' · ' + c.name)); o.value = c.code; if (c.code === 'BAS 012') o.selected = true; g.append(o); }); sel.append(g); }
-  const res = el('div'); c2.append(sel, res); _side.append(c2);
+  const res = el('div'); c2.append(sel, res);
   const show = () => { const code = sel.value, c = courseByCode(code), n = Array.from(needs(code)), u = Array.from(unlocks(code));
     res.innerHTML = '<div class="muted" style="margin-top:8px">ترم ' + c.sem + ' · ليفل ' + c.level + (c.hrs ? ' · ' + c.hrs + ' ساعات' : '') + '</div><h4 style="margin-top:8px;color:var(--lilac)">لازم تنجح الأول في:</h4>'
       + (n.length ? '<div class="pre">' + n.reverse().map(x => chip(x)).join('<span class="arr">▶</span>') + '<span class="arr">▶</span>' + chip(code, 'p') + '</div>' : '<div class="muted">مفيش متطلب سابق.</div>') + (c.preNote ? '<div class="warn">' + esc(c.preNote) + '</div>' : '')
@@ -1312,6 +1292,7 @@ function renderTools() {
     a2.onclick = () => { go('chat'); askChat('اسألني 5 أسئلة سريعة عن مادة ' + nm + ' (الساعات والمتطلب السابق وموقعها في الخطة) وصحّحلي بعد ما أجاوب.'); };
     r.append(a1, a2); res.append(r); };
   sel.onchange = showAll; showAll();
+  // مكان المستكشف بيتحدد تحت، بعد ما المحوّل والحاسبة يتحطوا
   // GPA
   const c3 = el('div', 'card'); c3.id = 't-gpa'; c3.innerHTML = '<h3>حاسبة GPA</h3>'; const rows = el('div'); const out = el('div');
   const gopt = g => HUE.grades.map(x => '<option dir="ltr"' + (x.sym === g ? ' selected' : '') + '>' + x.sym + '</option>').join('');
@@ -1327,6 +1308,8 @@ function renderTools() {
     o.textContent = need > 4 ? 'مش ممكن توصل ' + t + ' في ترم واحد بالساعات دي. محتاج ' + fmt1(need) + ' والحد الأقصى 4.00.' : need <= 0 ? 'وصلت هدفك بالفعل، حتى لو جبت 0 الترم الجاي (مش هنصحك 😄).' : 'محتاج GPA ' + fmt1(need) + ' في الترم الجاي (' + n + ' ساعة) عشان توصل ' + fmt1(t) + ' تراكمي.'; };
   $$('input', tg).forEach(i => i.oninput = tcalc);
   c3.append(rows, add, out, tg); _main.append(c3); drawRows(); calc();
+  // لاب = عمود جانبي زي ما هو، موبايل (تحت ١٢٨٠) = كارت بعرض كامل تحت المحوّل والحاسبة
+  if (window.matchMedia && window.matchMedia('(max-width:1279px)').matches) _main.append(c2); else _side.append(c2);
   // ملاحظات
   const c4 = el('div', 'card'); c4.id = 't-notes'; c4.innerHTML = '<h3>ملاحظاتي</h3><div id="notesList"></div>'; _side.append(c4);
   renderNotes(); box.append(twoCol(_main, _side)); upgradeHeads(box);
